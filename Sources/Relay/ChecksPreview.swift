@@ -94,20 +94,35 @@ enum ChecksPanelPreview {
         let styleID = arguments.firstIndex(of: "--style").flatMap {
             arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil
         }
-        let model = ChecksModel(sample: ChecksSamples.pullRequests(), styleID: styleID ?? ChecksStyles.fallback.id)
-        let content = ChecksPanelView(model: model, showsStyles: arguments.contains("--styles"))
-            .background(Color(white: isLight ? 0.93 : 0.2), in: .rect(cornerRadius: 26))
-            .environment(\.colorScheme, isLight ? .light : .dark)
+        // `--empty` shows it with no pull requests open, and `--pick <n>` with the nth chosen.
+        let samples = arguments.contains("--empty") ? [] : ChecksSamples.pullRequests()
+        let pick = arguments.firstIndex(of: "--pick").flatMap { arguments.indices.contains($0 + 1) ? Int(arguments[$0 + 1]) : nil }
+        let model = ChecksModel(
+            sample: samples, chosenID: pick.flatMap { samples.indices.contains($0) ? samples[$0].id : nil },
+            styleID: styleID ?? ChecksStyles.fallback.id)
+        // As tall as its content, which the view reports as it does to the real panel.
+        final class Measured { var height: CGFloat = 240 }
+        let measured = Measured()
+        let content = ChecksPanelView(
+            model: model, onHeight: { measured.height = $0 }, showsStyles: arguments.contains("--styles")
+        )
+        .background(Color(white: isLight ? 0.93 : 0.2), in: .rect(cornerRadius: 26))
+        .environment(\.colorScheme, isLight ? .light : .dark)
         // The gallery is made of AppKit views, which only draw inside a window.
         _ = NSApplication.shared
         let hosting = NSHostingView(rootView: content)
-        hosting.frame = NSRect(origin: .zero, size: ChecksPanelView.size)
+        hosting.sizingOptions = []
+        hosting.frame = NSRect(x: 0, y: 0, width: ChecksPanelView.width, height: measured.height)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: isLight ? .aqua : .darkAqua)
         window.backgroundColor = .clear
         window.isOpaque = false
         window.contentView = hosting
-        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        // Once to learn the height, once more at that height.
+        for _ in 0..<2 {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+            window.setContentSize(NSSize(width: ChecksPanelView.width, height: measured.height.rounded(.up)))
+        }
         hosting.layoutSubtreeIfNeeded()
         guard let bitmap = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { return false }
         hosting.cacheDisplay(in: hosting.bounds, to: bitmap)

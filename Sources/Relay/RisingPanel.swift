@@ -11,7 +11,7 @@ final class RisingPanel {
     private static let travel: CGFloat = 10
 
     let panel: NSPanel
-    private let size: NSSize
+    private var size: NSSize
     /// Whether the panel takes the keyboard while it is open, for panels with fields in them.
     private let takesKeyboard: Bool
     /// The intended state; the window itself lags behind it while animating.
@@ -80,6 +80,21 @@ final class RisingPanel {
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             panel.animator().alphaValue = 1
             panel.animator().setFrame(restingFrame, display: true)
+        }
+    }
+
+    /// For a panel whose content changes height: grows or shrinks it from the top, so its
+    /// foot stays where it is above the Dock.
+    func resize(height: CGFloat) {
+        guard abs(height - size.height) > 0.5 else { return }
+        size.height = height
+        guard isOpen, panel.isVisible else { return }
+        var frame = panel.frame
+        frame.size.height = height
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.reducedMotion ? 0 : 0.2
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().setFrame(frame, display: true)
         }
     }
 
