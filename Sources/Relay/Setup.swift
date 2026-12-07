@@ -3,15 +3,15 @@ import ServiceManagement
 
 /// The things Relay needs before it can sit in the Dock, asked for in plain words the
 /// first time (and any later time one of them is missing). Declining leaves Relay running
-/// with what it has - in the corner of the screen, or in the Dock without its clock - and
+/// with what it has - in the corner of the screen, or in the Dock without its newer pieces - and
 /// the same steps in its right-click menu.
 @MainActor
 enum Setup {
     static func runIfNeeded() {
         if !DockSlot.isInstalled {
             offerSlot()
-        } else if !DockSlot.hasClockSpace {
-            offerClockSpace()
+        } else if DockSlot.missingSpaces > 0 {
+            offerMissingSpaces()
         }
         if !DockLocator.isTrusted { offerAccess() }
     }
@@ -20,8 +20,8 @@ enum Setup {
         let alert = NSAlert()
         alert.messageText = "Give Relay a place in the Dock"
         alert.informativeText = """
-            Relay sits inside the Dock, on four blank spaces at its right-hand end: three \
-            for the memory bar and one for the clock. \
+            Relay sits inside the Dock, on seven blank spaces at its right-hand end: three \
+            for the memory bar, one for the clock and three for your pull request checks. \
             Adding them restarts the Dock once, which takes a couple of seconds. \
             You can take Relay out again at any time from its right-click menu.
             """
@@ -32,18 +32,26 @@ enum Setup {
         }
     }
 
-    /// For a slot made before Relay had a clock.
-    private static func offerClockSpace() {
+    /// What a slot made by an earlier Relay is missing, for the menu item and the alert.
+    static var missingPieces: String {
+        DockSlot.missingSpaces > 3 ? "Clock and Checks" : "Checks"
+    }
+
+    /// For a slot made before Relay had a clock, or before it had checks.
+    private static func offerMissingSpaces() {
+        let missing = DockSlot.missingSpaces
+        let both = missing > 3
         let alert = NSAlert()
-        alert.messageText = "Make room for the clock"
+        alert.messageText = both ? "Make room for the clock and the checks" : "Make room for the checks"
         alert.informativeText = """
-            Relay now has a clock, which sits beside the memory bar on one more blank space \
-            in the Dock. Adding it restarts the Dock once, which takes a couple of seconds.
+            Relay now shows \(both ? "a clock and " : "")the checks running on your pull requests, beside \
+            the memory bar on \(missing) more blank space\(missing == 1 ? "" : "s") in the Dock. \
+            Adding them restarts the Dock once, which takes a couple of seconds.
             """
-        alert.addButton(withTitle: "Add Clock to Dock")
+        alert.addButton(withTitle: "Add \(missingPieces) to Dock")
         alert.addButton(withTitle: "Not Now")
         if present(alert) == .alertFirstButtonReturn {
-            DockSlot.addClockSpace()
+            DockSlot.fill()
         }
     }
 

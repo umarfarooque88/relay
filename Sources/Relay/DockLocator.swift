@@ -1,23 +1,24 @@
 import AppKit
 import ApplicationServices
 
-/// Relay's place in the Dock is a row of blank spacer tiles: three under the memory bar and
-/// a fourth under the clock. Spacers are the only Dock items with no running-app dot and no
-/// hover name, so they hold the space while Relay's own window is laid over them.
+/// Relay's place in the Dock is a row of blank spacer tiles: three under the memory bar, a
+/// fourth under the clock and three more under the checks. Spacers are the only Dock items
+/// with no running-app dot and no hover name, so they hold the space while Relay's own window is laid over them.
 enum DockSlot {
     /// How many spacers the memory bar covers.
     static let barSpacers = 3
-    /// The whole slot: the bar's spacers and one more for the clock.
-    static let spacerCount = 4
+    /// The whole slot: the bar's spacers, one for the clock and three for the checks.
+    static let spacerCount = 7
 
     private static var domain: CFString { "com.apple.dock" as CFString }
     private static let sections = ["persistent-apps", "persistent-others"]
 
-    /// Whether the Dock's settings contain a slot, with or without the clock's space.
+    /// Whether the Dock's settings contain a slot, whole or not.
     static var isInstalled: Bool { installedSpacers >= barSpacers }
 
-    /// Whether the slot has the fourth space. A slot made before Relay had a clock does not.
-    static var hasClockSpace: Bool { installedSpacers >= spacerCount }
+    /// How many spaces the slot is short of. A slot made before Relay had a clock lacks
+    /// four, and one made before it had checks lacks three.
+    static var missingSpaces: Int { isInstalled ? max(0, spacerCount - installedSpacers) : 0 }
 
     private static var installedSpacers: Int {
         CFPreferencesAppSynchronize(domain)
@@ -33,7 +34,7 @@ enum DockSlot {
     }
 
     /// The slot in a row of Dock items, given which of them are spacers: the first run of
-    /// at least three in a row, and no more than four of it.
+    /// at least three in a row, and no more than seven of it.
     static func slot(among isSpacer: [Bool]) -> Range<Int>? {
         var start: Int?
         for index in 0...isSpacer.count {
@@ -76,16 +77,17 @@ enum DockSlot {
         restartDock()
     }
 
-    /// Widens a three-space slot by the one space the clock needs, to the right of the bar,
-    /// and restarts the Dock. Returns false, changing nothing, if there is no such slot.
+    /// Widens a slot made by an earlier Relay to its full width, adding the spaces it lacks
+    /// to the right of the ones it has, and restarts the Dock once however many were
+    /// added. Returns false, changing nothing, if there is no slot or it is already whole.
     @discardableResult
-    static func addClockSpace() -> Bool {
+    static func fill() -> Bool {
         CFPreferencesAppSynchronize(domain)
         for section in sections {
             var entries = entries(of: section)
-            guard let slot = slot(in: entries), slot.count == barSpacers else { continue }
+            guard let slot = slot(in: entries), slot.count < spacerCount else { continue }
             let spacer: [String: Any] = ["tile-data": [String: Any](), "tile-type": "spacer-tile"]
-            entries.insert(spacer, at: slot.upperBound)
+            entries.insert(contentsOf: Array(repeating: spacer, count: spacerCount - slot.count), at: slot.upperBound)
             CFPreferencesSetAppValue(section as CFString, entries as CFArray, domain)
             guard CFPreferencesAppSynchronize(domain) else { return false }
             restartDock()
@@ -114,7 +116,7 @@ enum DockSlot {
 final class DockLocator {
     enum Slot {
         /// The spacers' frames, left to right, in Cocoa screen coordinates: three for the
-        /// bar, and a fourth for the clock if the slot has one.
+        /// bar, then one for the clock and three for the checks if the slot has them.
         case found([NSRect])
         /// No slot in the Dock, or the Dock cannot be read.
         case missing

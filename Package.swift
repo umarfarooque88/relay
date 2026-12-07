@@ -7,8 +7,10 @@ let package = Package(
     targets: [
         .target(name: "MemoryKit"),
         .target(name: "ClockKit"),
-        .executableTarget(name: "Relay", dependencies: ["MemoryKit", "ClockKit"]),
+        .target(name: "PRKit"),
+        .executableTarget(name: "Relay", dependencies: ["MemoryKit", "ClockKit", "PRKit"]),
         .testTarget(name: "MemoryKitTests", dependencies: ["MemoryKit"]),
         .testTarget(name: "ClockKitTests", dependencies: ["ClockKit"]),
+        .testTarget(name: "PRKitTests", dependencies: ["PRKit"]),
     ]
 )

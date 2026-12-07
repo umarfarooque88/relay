@@ -62,7 +62,7 @@ final class ClockPanelController: NSObject, NSWindowDelegate {
 }
 
 /// A borderless panel that can still be typed into, and that Escape closes.
-private final class KeyPanel: NSPanel {
+final class KeyPanel: NSPanel {
     var onCancel: (() -> Void)?
 
     override var canBecomeKey: Bool { true }

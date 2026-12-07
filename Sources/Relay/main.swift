@@ -7,21 +7,30 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = MemoryModel()
     private let clock = ClockModel()
+    /// `--demo-checks` shows invented pull requests in place of the user's own, to try the
+    /// bar and its styles without waiting for a real check to run.
+    private let checks =
+        CommandLine.arguments.contains("--demo-checks")
+        ? ChecksModel(sample: ChecksSamples.pullRequests()) : ChecksModel()
     private let locator = DockLocator()
     private var detailPanel: DetailPanelController?
     private var clockPanel: ClockPanelController?
+    private var checksPanel: ChecksPanelController?
     private var bar: BarOverlayController?
     private var trackingTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         model.start()
         clock.start()
+        checks.start()
         detailPanel = DetailPanelController(model: model)
         clockPanel = ClockPanelController(model: clock)
+        checksPanel = ChecksPanelController(model: checks)
 
-        let bar = BarOverlayController(model: model, clock: clock)
+        let bar = BarOverlayController(model: model, clock: clock, checks: checks)
         bar.onClick = { [weak self] in self?.toggleDetails() }
         bar.onClockClick = { [weak self] in self?.toggleClockSettings() }
+        bar.onChecksClick = { [weak self] in self?.toggleChecks() }
         bar.menuProvider = { [weak self] in self?.makeMenu() }
         bar.onDrop = { [weak self] x in
             // Nothing to rearrange until the slot exists and the Dock can be read.
@@ -54,16 +63,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Actions
 
-    // The two panels open over the same stretch of screen, so only one is open at a time.
+    // The panels open over the same stretch of screen, so only one is open at a time.
 
     @objc private func toggleDetails() {
         clockPanel?.hide()
+        checksPanel?.hide()
         detailPanel?.toggle(above: bar?.barFrame)
     }
 
     @objc private func toggleClockSettings() {
         detailPanel?.hide()
+        checksPanel?.hide()
         clockPanel?.toggle(above: bar?.clockFrame ?? bar?.barFrame)
+    }
+
+    @objc private func toggleChecks() {
+        detailPanel?.hide()
+        clockPanel?.hide()
+        checksPanel?.toggle(above: bar?.checksFrame ?? bar?.barFrame)
     }
 
     @objc private func openActivityMonitor() {
@@ -78,8 +95,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DockSlot.install()
     }
 
-    @objc private func addClockToDock() {
-        DockSlot.addClockSpace()
+    @objc private func fillSlot() {
+        DockSlot.fill()
     }
 
     @objc private func toggleOpenAtLogin() {
@@ -103,18 +120,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Open Activity Monitor", action: #selector(openActivityMonitor), keyEquivalent: "")
         menu.addItem(
             withTitle: "Clock Face and Time Zone…", action: #selector(toggleClockSettings), keyEquivalent: "")
+        menu.addItem(withTitle: "Pull Request Checks…", action: #selector(toggleChecks), keyEquivalent: "")
 
         // Setup steps appear only while they are still needed.
         let needsAccess = !DockLocator.isTrusted
         let needsSlot = !DockSlot.isInstalled
-        let needsClockSpace = !needsSlot && !DockSlot.hasClockSpace
-        if needsAccess || needsSlot || needsClockSpace {
+        let needsSpaces = DockSlot.missingSpaces > 0
+        if needsAccess || needsSlot || needsSpaces {
             menu.addItem(.separator())
             if needsSlot {
                 menu.addItem(withTitle: "Add Slot to Dock", action: #selector(addSlotToDock), keyEquivalent: "")
             }
-            if needsClockSpace {
-                menu.addItem(withTitle: "Add Clock to Dock", action: #selector(addClockToDock), keyEquivalent: "")
+            if needsSpaces {
+                menu.addItem(
+                    withTitle: "Add \(Setup.missingPieces) to Dock", action: #selector(fillSlot), keyEquivalent: "")
             }
             if needsAccess {
                 menu.addItem(
@@ -174,14 +193,29 @@ if let flag = arguments.firstIndex(of: "--open-at-login"), arguments.indices.con
     }
 }
 
+// `--render-checks <png>` draws the checks bar in every style and state, from sample data.
+if let flag = arguments.firstIndex(of: "--render-checks"), arguments.indices.contains(flag + 1) {
+    exit(ChecksSheet.write(to: arguments[flag + 1]) ? 0 : 1)
+}
+
+// `--render-checks-panel <png>` draws the checks panel, from sample data.
+if let flag = arguments.firstIndex(of: "--render-checks-panel"), arguments.indices.contains(flag + 1) {
+    exit(ChecksPanelPreview.write(to: arguments[flag + 1]) ? 0 : 1)
+}
+
+// `--checks-status` prints the open pull requests and their checks, as the Dock tile sees them.
+if arguments.contains("--checks-status") {
+    exit(ChecksStatus.printNow() ? 0 : 1)
+}
+
 // `--remove-slot` takes Relay's spaces out of the Dock, as the menu item does.
 if arguments.contains("--remove-slot") {
     exit(DockSlot.remove() ? 0 : 1)
 }
 
-// `--add-clock-space` widens a slot made before Relay had a clock, as the menu item does.
-if arguments.contains("--add-clock-space") {
-    exit(DockSlot.addClockSpace() ? 0 : 1)
+// `--fill-slot` widens a slot made by an earlier Relay to its full width, as the menu item does.
+if arguments.contains("--fill-slot") {
+    exit(DockSlot.fill() ? 0 : 1)
 }
 
 let app = NSApplication.shared

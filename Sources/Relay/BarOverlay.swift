@@ -26,8 +26,10 @@ final class BarOverlayController {
         var bar: NSRect
         /// Nil when the slot has no space for the clock.
         var clock: NSRect?
+        /// Nil when the slot has no space for the checks.
+        var checks: NSRect?
 
-        var frame: NSRect { clock.map { bar.union($0) } ?? bar }
+        var frame: NSRect { [clock, checks].compactMap { $0 }.reduce(bar) { $0.union($1) } }
     }
 
     private let panel: NSPanel
@@ -37,12 +39,17 @@ final class BarOverlayController {
     private let clockSurface = SurfaceView(frame: .zero)
     private let clockGlass = NSGlassEffectView()
     private let clockView = ClockFaceView(frame: .zero)
+    private let checksSurface = SurfaceView(frame: .zero)
+    private let checksGlass = NSGlassEffectView()
+    private let checksView = ChecksBarView(frame: .zero)
     private let model: MemoryModel
     private let clock: ClockModel
+    private let checks: ChecksModel
 
-    /// A click on the memory bar, and a click on the clock.
+    /// A click on the memory bar, on the clock, and on the checks.
     var onClick: (() -> Void)?
     var onClockClick: (() -> Void)?
+    var onChecksClick: (() -> Void)?
     var menuProvider: (() -> NSMenu?)?
     /// Called when the bar is dropped after a drag, with the x position of its centre.
     var onDrop: ((CGFloat) -> Void)?
@@ -59,15 +66,18 @@ final class BarOverlayController {
     var barFrame: NSRect? { frame(of: barSurface) }
     /// The clock's frame on screen, while it is showing.
     var clockFrame: NSRect? { clockSurface.isHidden ? nil : frame(of: clockSurface) }
+    /// The checks tile's frame on screen, while it is showing.
+    var checksFrame: NSRect? { checksSurface.isHidden ? nil : frame(of: checksSurface) }
 
     private func frame(of surface: NSView) -> NSRect? {
         guard layout != nil else { return nil }
         return surface.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY)
     }
 
-    init(model: MemoryModel, clock: ClockModel) {
+    init(model: MemoryModel, clock: ClockModel, checks: ChecksModel) {
         self.model = model
         self.clock = clock
+        self.checks = checks
         panel = NSPanel(
             contentRect: NSRect(origin: .zero, size: Self.looseSize),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -88,13 +98,16 @@ final class BarOverlayController {
         // AppKit or SwiftUI - all were tried) renders as a flat grey slab.
         glass.style = .regular
         clockGlass.style = .regular
+        checksGlass.style = .regular
         // On the Dock or off it, there is always glass behind the clock.
         clockView.isOnGlass = true
 
         barSurface.onClick = { [weak self] in self?.onClick?() }
         clockSurface.onClick = { [weak self] in self?.onClockClick?() }
+        checksSurface.onClick = { [weak self] in self?.onChecksClick?() }
         let pieces: [(SurfaceView, NSGlassEffectView, NSView)] = [
             (barSurface, glass, content), (clockSurface, clockGlass, clockView),
+            (checksSurface, checksGlass, checksView),
         ]
         let root = NSView(frame: panel.contentLayoutRect)
         for (surface, glass, content) in pieces {
@@ -103,7 +116,7 @@ final class BarOverlayController {
             surface.onPressChange = { [weak content] isPressed in
                 content?.animator().alphaValue = isPressed ? 0.6 : 1
             }
-            // Either piece drags both: they are one item in the Dock.
+            // Any piece drags them all: they are one item in the Dock.
             surface.onDrag = { [weak self] distance in self?.drag(by: distance) }
             surface.onDragEnd = { [weak self] in self?.endDrag() }
             for layer in [glass, content] {
@@ -119,6 +132,19 @@ final class BarOverlayController {
         model.onChange = { [weak self] in self?.refresh() }
         refreshClock()
         clock.onChange = { [weak self] in self?.refreshClock() }
+        refreshChecks()
+        checks.onChange = { [weak self] in self?.refreshChecks() }
+    }
+
+    /// Hands the newest state of the checks to their tile, which redraws itself if it shows.
+    private func refreshChecks() {
+        checksView.show(ChecksBarContent(model: checks), style: checks.style)
+        updateChecksGlass()
+    }
+
+    /// Away from the Dock, a style with no ground of its own gets a pane of glass to sit on.
+    private func updateChecksGlass() {
+        checksGlass.isHidden = isOnDock || !checks.style.isClear
     }
 
     /// Hands the newest reading to the content view, which redraws itself.
@@ -166,6 +192,7 @@ final class BarOverlayController {
             let frame = target.frame
             glass.cornerRadius = target.bar.height * BarContentView.cornerRadiusRatio
             clockGlass.cornerRadius = target.bar.height * BarContentView.cornerRadiusRatio
+            checksGlass.cornerRadius = target.bar.height * BarContentView.cornerRadiusRatio
             if panel.isVisible, panel.frame.size == frame.size {
                 // Glide to follow the Dock (or to settle after a drag) rather than jump.
                 NSAnimationContext.runAnimationGroup { context in
@@ -181,6 +208,10 @@ final class BarOverlayController {
             if let clock = target.clock {
                 clockSurface.frame = clock.offsetBy(dx: -frame.minX, dy: -frame.minY)
             }
+            checksSurface.isHidden = target.checks == nil
+            if let checks = target.checks {
+                checksSurface.frame = checks.offsetBy(dx: -frame.minX, dy: -frame.minY)
+            }
             settled = target
         }
         if !panel.isVisible { panel.orderFrontRegardless() }
@@ -193,6 +224,8 @@ final class BarOverlayController {
         glass.isHidden = isOnDock
         content.isOnDock = isOnDock
         content.needsDisplay = true
+        checksView.isOnDock = isOnDock
+        updateChecksGlass()
         updateClockGlass()
     }
 
@@ -221,9 +254,10 @@ final class BarOverlayController {
         onDrop?(panel.frame.midX)
     }
 
-    /// The bar across the first three spacers and the clock on the fourth, each the same
-    /// height as the icons beside it and on the same line, so they read as one wide icon and
-    /// one ordinary one. Nil while the Dock is off screen (hidden).
+    /// The bar across the first three spacers, the clock on the fourth and the checks across
+    /// the last three, each the same height as the icons beside it and on the same line, so
+    /// they read as two wide icons with an ordinary one between. Nil while the Dock is off
+    /// screen (hidden).
     private static func slotLayout(covering spacers: [NSRect]) -> Layout? {
         guard spacers.count >= DockSlot.barSpacers, let first = spacers.first else { return nil }
         let tile = first.width - 2 * tileSidePadding
@@ -235,10 +269,13 @@ final class BarOverlayController {
                 width: right.maxX - left.minX - 2 * (tileSidePadding + inset),
                 height: tile - 2 * inset)
         }
+        // A slot made by an earlier Relay is shorter, and has no room for the later pieces.
+        let clock = DockSlot.barSpacers
         let layout = Layout(
-            bar: piece(from: first, to: spacers[DockSlot.barSpacers - 1]),
-            clock: spacers.count > DockSlot.barSpacers
-                ? piece(from: spacers[DockSlot.barSpacers], to: spacers[DockSlot.barSpacers]) : nil)
+            bar: piece(from: first, to: spacers[clock - 1]),
+            clock: spacers.count > clock ? piece(from: spacers[clock], to: spacers[clock]) : nil,
+            checks: spacers.count >= DockSlot.spacerCount
+                ? piece(from: spacers[clock + 1], to: spacers[DockSlot.spacerCount - 1]) : nil)
         guard layout.bar.height >= 24, NSScreen.screens.contains(where: { $0.frame.contains(layout.frame) })
         else { return nil }
         return layout
@@ -246,13 +283,16 @@ final class BarOverlayController {
 
     private static func looseLayout() -> Layout? {
         guard let screen = NSScreen.screens.first else { return nil }
+        let checks = NSRect(
+            x: screen.frame.maxX - looseMargin - looseSize.width, y: screen.frame.minY + looseMargin,
+            width: looseSize.width, height: looseSize.height)
         let clock = NSRect(
-            x: screen.frame.maxX - looseMargin - looseSize.height, y: screen.frame.minY + looseMargin,
-            width: looseSize.height, height: looseSize.height)
+            x: checks.minX - looseGap - looseSize.height, y: checks.minY, width: looseSize.height,
+            height: looseSize.height)
         let bar = NSRect(
             x: clock.minX - looseGap - looseSize.width, y: clock.minY, width: looseSize.width,
             height: looseSize.height)
-        return Layout(bar: bar, clock: clock)
+        return Layout(bar: bar, clock: clock, checks: checks)
     }
 }
 
@@ -283,7 +323,7 @@ final class BarContentView: NSView {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         // Designed at 48 pt tall (a 59 pt Dock tile); everything scales with the Dock.
         let unit = bounds.height / 48
-        if isOnDock { drawEdgeLight(in: context) }
+        if isOnDock { Self.drawEdgeLight(in: context, bounds: bounds) }
 
         // The reading sits high in the bar and the graph is confined to the space beneath it,
         // so the two cannot meet even at 100% pressure.
@@ -301,8 +341,8 @@ final class BarContentView: NSView {
 
     /// On the Dock the bar has no fill of its own: the Dock's glass is the surface. Only the
     /// light an edge of glass would catch is drawn - a faint sheen and a bright rim.
-    private func drawEdgeLight(in context: CGContext) {
-        let shape = RoundedRectangle(cornerRadius: bounds.height * Self.cornerRadiusRatio, style: .continuous)
+    nonisolated static func drawEdgeLight(in context: CGContext, bounds: NSRect) {
+        let shape = RoundedRectangle(cornerRadius: bounds.height * FaceCanvas.cornerRadiusRatio, style: .continuous)
             .path(in: bounds).cgPath
         let space = CGColorSpaceCreateDeviceRGB()
         let top = CGPoint(x: 0, y: bounds.maxY)
@@ -352,7 +392,7 @@ final class BarContentView: NSView {
         caption.draw(at: NSPoint(x: left, y: baseline + captionFont.descender))
     }
 
-    private static func rounded(ofSize size: CGFloat) -> NSFont {
+    static func rounded(ofSize size: CGFloat) -> NSFont {
         let base = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold)
         guard let descriptor = base.fontDescriptor.withDesign(.rounded) else { return base }
         return NSFont(descriptor: descriptor, size: size) ?? base
