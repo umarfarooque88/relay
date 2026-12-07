@@ -4,9 +4,10 @@ import SwiftUI
 /// The readout bound to the live model.
 struct LivePanelView: View {
     let model: MemoryModel
+    let onOpen: () -> Void
 
     var body: some View {
-        PanelView(snapshot: model.snapshot, history: model.history)
+        PanelView(snapshot: model.snapshot, history: model.history, onOpen: onOpen)
     }
 }
 
@@ -16,20 +17,32 @@ struct LivePanelView: View {
 struct PanelView: View {
     let snapshot: MemorySnapshot?
     let history: PressureHistory
+    /// Opens Activity Monitor; the button is drawn but does nothing in a picture.
+    var onOpen: () -> Void = {}
 
-    static let width: CGFloat = 376
+    /// As wide as the checks' panel, with the same margins, hairlines and foot.
+    static let width: CGFloat = 384
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            pressure
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 14) {
+                pressure
+                Hairline()
+                usage
+                Hairline()
+                row(label: "Swap Used", bytes: snapshot?.swapUsed)
+            }
+            .padding(.top, 18)
+            .padding(.bottom, 14)
             Hairline()
-            usage
-            Hairline()
-            row(label: "Swap Used", bytes: snapshot?.swapUsed)
+            HStack {
+                Spacer(minLength: 0)
+                Button("Open Activity Monitor", systemImage: "arrow.up.forward", action: onOpen)
+                    .buttonStyle(QuietButtonStyle())
+            }
+            .padding(.vertical, 12)
         }
         .padding(.horizontal, 20)
-        .padding(.top, 16)
-        .padding(.bottom, 16)
         .frame(width: Self.width)
     }
 

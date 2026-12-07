@@ -2,28 +2,37 @@ import AppKit
 import SwiftUI
 
 /// The full readout: a Liquid Glass panel that rises from the Dock bar when the bar is
-/// clicked, and returns to it when the bar is clicked again.
+/// clicked, and goes away on a click anywhere else, as a menu would. It comes and goes
+/// exactly as the clock's panel and the checks' panel do.
 @MainActor
-final class DetailPanelController {
+final class DetailPanelController: NSObject, NSWindowDelegate {
     private static let cornerRadius: CGFloat = 26
 
     private let rising: RisingPanel
 
     init(model: MemoryModel) {
-        let content = LivePanelView(model: model)
-        // The layout has a fixed width and a height that follows from its rows.
-        let fitted = NSHostingController(rootView: content)
+        // Built once to be measured: the layout has a fixed width and a height that
+        // follows from its rows.
+        let fitted = NSHostingController(rootView: LivePanelView(model: model, onOpen: {}))
             .sizeThatFits(in: NSSize(width: PanelView.width, height: 10_000))
         let size = NSSize(width: PanelView.width, height: fitted.height.rounded(.up))
 
-        let panel = NSPanel(
+        let panel = KeyPanel(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false)
-        rising = RisingPanel(panel: panel, size: size)
+        rising = RisingPanel(panel: panel, size: size, takesKeyboard: true)
+        super.init()
 
-        let hosting = NSHostingView(rootView: content)
+        let rising = rising
+        let hosting = NSHostingView(
+            rootView: LivePanelView(
+                model: model,
+                onOpen: { [weak rising] in
+                    ActivityMonitor.open()
+                    rising?.hide()
+                }))
         hosting.sizingOptions = []
 
         let glass = NSGlassEffectView()
@@ -31,14 +40,13 @@ final class DetailPanelController {
         glass.cornerRadius = Self.cornerRadius
         glass.contentView = hosting
 
-        let root = SurfaceView(frame: panel.contentLayoutRect)
-        root.isDraggable = true
-        root.menuProvider = { [weak self] in self?.makeMenu() }
-        root.onDoubleClick = { ActivityMonitor.open() }
+        let root = NSView(frame: panel.contentLayoutRect)
         glass.frame = root.bounds
         glass.autoresizingMask = [.width, .height]
         root.addSubview(glass)
         panel.contentView = root
+        panel.delegate = self
+        panel.onCancel = { [weak self] in self?.hide() }
     }
 
     /// `anchor` is the bar's frame on screen, when it is known.
@@ -46,20 +54,12 @@ final class DetailPanelController {
         rising.toggle(above: anchor)
     }
 
-    @objc func hide() {
+    func hide() {
         rising.hide()
     }
 
-    private func makeMenu() -> NSMenu {
-        let menu = NSMenu()
-        menu.addItem(withTitle: "Open Activity Monitor", action: #selector(openActivityMonitor), keyEquivalent: "")
-        menu.addItem(withTitle: "Hide", action: #selector(hide), keyEquivalent: "")
-        for item in menu.items { item.target = self }
-        return menu
-    }
-
-    @objc private func openActivityMonitor() {
-        ActivityMonitor.open()
+    func windowDidResignKey(_ notification: Notification) {
+        hide()
     }
 }
 
@@ -70,15 +70,12 @@ enum ActivityMonitor {
     }
 }
 
-/// The glass surfaces only display information, so the whole surface is one control:
-/// click (or drag, where allowed), double-click, and right-click for a menu.
+/// The pieces in the Dock only display information, so the whole surface of each is one
+/// control: click, drag along the Dock, and right-click for a menu.
 final class SurfaceView: NSView {
     var menuProvider: (() -> NSMenu?)?
     var onClick: (() -> Void)?
-    var onDoubleClick: (() -> Void)?
-    /// Lets the window be dragged freely by its surface.
-    var isDraggable = false
-    /// For surfaces that manage their own dragging: called with the horizontal distance
+    /// Called with the horizontal distance
     /// the pointer has travelled since the press, then once when the drag ends.
     var onDrag: ((CGFloat) -> Void)?
     var onDragEnd: (() -> Void)?
@@ -95,15 +92,9 @@ final class SurfaceView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
-        if event.clickCount == 2, let onDoubleClick {
-            onDoubleClick()
-        } else if isDraggable {
-            window?.performDrag(with: event)
-        } else {
-            // Screen coordinates, because the window moves under the pointer during a drag.
-            pressX = NSEvent.mouseLocation.x
-            onPressChange?(true)
-        }
+        // Screen coordinates, because the window moves under the pointer during a drag.
+        pressX = NSEvent.mouseLocation.x
+        onPressChange?(true)
     }
 
     override func mouseDragged(with event: NSEvent) {

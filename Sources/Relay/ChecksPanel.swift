@@ -374,8 +374,9 @@ struct ChecksPanelView: View {
     }
 }
 
-/// A quiet capsule, the same in light and dark and on any glass: the panel's one kind of button.
-private struct QuietButtonStyle: ButtonStyle {
+/// A quiet capsule, the same in light and dark and on any glass: the one kind of button
+/// Relay's panels have.
+struct QuietButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
