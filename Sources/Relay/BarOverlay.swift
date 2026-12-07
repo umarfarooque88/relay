@@ -1,10 +1,12 @@
 import AppKit
+import ClockKit
 import MemoryKit
 import SwiftUI
 
-/// The single wide bar. Dock tiles are square and cannot host system glass, so the bar is
-/// a borderless window one level above the Dock, laid exactly over a slot of three blank
-/// spacers. It draws one real Liquid Glass surface across the whole slot.
+/// Relay's place on screen: the wide memory bar and, beside it, the clock. Dock tiles are
+/// square and cannot host system glass, so both live in one borderless window a level above
+/// the Dock, laid exactly over the slot of blank spacers: the bar across the first three,
+/// the clock on the fourth, with the Dock's own gap between icons left between them.
 @MainActor
 final class BarOverlayController {
     /// How the Dock lays out a tile inside its item frame (measured at tile sizes 59 and 73):
@@ -14,29 +16,58 @@ final class BarOverlayController {
     private static let tileBottomOffset: CGFloat = 5
     /// The macOS icon grid: artwork is 103/128 of the tile.
     private static let iconInset: CGFloat = 12.5 / 128
-    /// Size and margin used when there is no slot to sit in.
+    /// Sizes and margins used when there is no slot to sit in.
     private static let looseSize = NSSize(width: 176, height: 48)
+    private static let looseGap: CGFloat = 12
     private static let looseMargin: CGFloat = 16
 
+    /// Where the two pieces go, in screen coordinates.
+    private struct Layout: Equatable {
+        var bar: NSRect
+        /// Nil when the slot has no space for the clock.
+        var clock: NSRect?
+
+        var frame: NSRect { clock.map { bar.union($0) } ?? bar }
+    }
+
     private let panel: NSPanel
+    private let barSurface = SurfaceView(frame: .zero)
     private let glass = NSGlassEffectView()
     private let content = BarContentView()
+    private let clockSurface = SurfaceView(frame: .zero)
+    private let clockGlass = NSGlassEffectView()
+    private let clockView = ClockFaceView(frame: .zero)
     private let model: MemoryModel
+    private let clock: ClockModel
 
+    /// A click on the memory bar, and a click on the clock.
     var onClick: (() -> Void)?
+    var onClockClick: (() -> Void)?
     var menuProvider: (() -> NSMenu?)?
     /// Called when the bar is dropped after a drag, with the x position of its centre.
     var onDrop: ((CGFloat) -> Void)?
 
-    /// The bar's frame while it is on screen.
-    private(set) var frame: NSRect?
+    /// Where the pieces are while they are on screen.
+    private var layout: Layout?
     private var dragStart: NSRect?
-    /// Where the bar was last told to rest; a drag clears it so the bar is re-settled after.
-    private var settledFrame: NSRect?
+    /// Where they were last told to rest; a drag clears it so they are re-settled after.
+    private var settled: Layout?
     private var missingSince: Date?
+    private var isOnDock = false
 
-    init(model: MemoryModel) {
+    /// The memory bar's frame on screen, while it is showing.
+    var barFrame: NSRect? { frame(of: barSurface) }
+    /// The clock's frame on screen, while it is showing.
+    var clockFrame: NSRect? { clockSurface.isHidden ? nil : frame(of: clockSurface) }
+
+    private func frame(of surface: NSView) -> NSRect? {
+        guard layout != nil else { return nil }
+        return surface.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY)
+    }
+
+    init(model: MemoryModel, clock: ClockModel) {
         self.model = model
+        self.clock = clock
         panel = NSPanel(
             contentRect: NSRect(origin: .zero, size: Self.looseSize),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -52,29 +83,42 @@ final class BarOverlayController {
         // On every desktop; not in full-screen spaces, where the Dock is hidden.
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
 
-        // System glass is only used away from the Dock. In the Dock the bar sits directly on
+        // System glass is only used away from the Dock. In the Dock the pieces sit directly on
         // the Dock's own Liquid Glass: a second glass layer stacked on it (regular or clear,
         // AppKit or SwiftUI - all were tried) renders as a flat grey slab.
         glass.style = .regular
+        clockGlass.style = .regular
+        // On the Dock or off it, there is always glass behind the clock.
+        clockView.isOnGlass = true
 
-        let root = SurfaceView(frame: panel.contentLayoutRect)
-        root.onClick = { [weak self] in self?.onClick?() }
-        root.menuProvider = { [weak self] in self?.menuProvider?() }
-        // Feedback on press, not on release.
-        root.onPressChange = { [weak self] isPressed in
-            self?.content.animator().alphaValue = isPressed ? 0.6 : 1
-        }
-        root.onDrag = { [weak self] distance in self?.drag(by: distance) }
-        root.onDragEnd = { [weak self] in self?.endDrag() }
-        for layer in [glass, content] {
-            layer.frame = root.bounds
-            layer.autoresizingMask = [.width, .height]
-            root.addSubview(layer)
+        barSurface.onClick = { [weak self] in self?.onClick?() }
+        clockSurface.onClick = { [weak self] in self?.onClockClick?() }
+        let pieces: [(SurfaceView, NSGlassEffectView, NSView)] = [
+            (barSurface, glass, content), (clockSurface, clockGlass, clockView),
+        ]
+        let root = NSView(frame: panel.contentLayoutRect)
+        for (surface, glass, content) in pieces {
+            surface.menuProvider = { [weak self] in self?.menuProvider?() }
+            // Feedback on press, not on release.
+            surface.onPressChange = { [weak content] isPressed in
+                content?.animator().alphaValue = isPressed ? 0.6 : 1
+            }
+            // Either piece drags both: they are one item in the Dock.
+            surface.onDrag = { [weak self] distance in self?.drag(by: distance) }
+            surface.onDragEnd = { [weak self] in self?.endDrag() }
+            for layer in [glass, content] {
+                layer.frame = surface.bounds
+                layer.autoresizingMask = [.width, .height]
+                surface.addSubview(layer)
+            }
+            root.addSubview(surface)
         }
         panel.contentView = root
 
         refresh()
         model.onChange = { [weak self] in self?.refresh() }
+        refreshClock()
+        clock.onChange = { [weak self] in self?.refreshClock() }
     }
 
     /// Hands the newest reading to the content view, which redraws itself.
@@ -84,16 +128,23 @@ final class BarOverlayController {
         content.needsDisplay = true
     }
 
-    /// Puts the bar in its Dock slot. With no slot (no spacers yet, or no Accessibility
-    /// access) it waits in the bottom-right corner so it is still visible and its menu
-    /// can finish the setup. While the Dock itself is off screen the bar hides with it.
+    /// Hands the time and the user's choices to the clock, which redraws itself if they show.
+    private func refreshClock() {
+        let settings = clock.settings
+        clockView.show(clock.face, reading: clock.reading, label: settings.label, uses24Hour: settings.uses24Hour)
+        updateClockGlass()
+    }
+
+    /// Puts the pieces in their Dock slot. With no slot (no spacers yet, or no Accessibility
+    /// access) they wait in the bottom-right corner so they are still visible and the menu
+    /// can finish the setup. While the Dock itself is off screen they hide with it.
     func place(in slot: DockLocator.Slot) {
         guard dragStart == nil else { return }  // The pointer has it.
-        let target: NSRect?
+        let target: Layout?
         switch slot {
         case .found(let frames):
             missingSince = nil
-            target = Self.slotFrame(covering: frames)
+            target = Self.slotLayout(covering: frames)
             setOnDock(true)
         case .missing:
             // Short gaps are normal while the Dock restarts or rebuilds its items;
@@ -101,44 +152,58 @@ final class BarOverlayController {
             let now = Date()
             let since = missingSince ?? now
             missingSince = since
-            if frame != nil, now.timeIntervalSince(since) < 6 { return }
-            target = Self.looseFrame()
+            if layout != nil, now.timeIntervalSince(since) < 6 { return }
+            target = Self.looseLayout()
             setOnDock(false)
         }
         guard let target else {
             if panel.isVisible { panel.orderOut(nil) }
-            frame = nil
-            settledFrame = nil
+            layout = nil
+            settled = nil
             return
         }
-        if target != settledFrame {
-            glass.cornerRadius = target.height * BarContentView.cornerRadiusRatio
-            if panel.isVisible, panel.frame.size == target.size {
+        if target != settled {
+            let frame = target.frame
+            glass.cornerRadius = target.bar.height * BarContentView.cornerRadiusRatio
+            clockGlass.cornerRadius = target.bar.height * BarContentView.cornerRadiusRatio
+            if panel.isVisible, panel.frame.size == frame.size {
                 // Glide to follow the Dock (or to settle after a drag) rather than jump.
                 NSAnimationContext.runAnimationGroup { context in
                     context.duration = 0.3
                     context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                    panel.animator().setFrame(target, display: true)
+                    panel.animator().setFrame(frame, display: true)
                 }
             } else {
-                panel.setFrame(target, display: true)
+                panel.setFrame(frame, display: true)
             }
-            settledFrame = target
+            barSurface.frame = target.bar.offsetBy(dx: -frame.minX, dy: -frame.minY)
+            clockSurface.isHidden = target.clock == nil
+            if let clock = target.clock {
+                clockSurface.frame = clock.offsetBy(dx: -frame.minX, dy: -frame.minY)
+            }
+            settled = target
         }
         if !panel.isVisible { panel.orderFrontRegardless() }
-        frame = target
+        layout = target
     }
 
     private func setOnDock(_ isOnDock: Bool) {
-        guard content.isOnDock != isOnDock || glass.isHidden != isOnDock else { return }
+        guard self.isOnDock != isOnDock || glass.isHidden != isOnDock else { return }
+        self.isOnDock = isOnDock
         glass.isHidden = isOnDock
         content.isOnDock = isOnDock
         content.needsDisplay = true
+        updateClockGlass()
+    }
+
+    /// Away from the Dock, a face with no ground of its own gets a pane of glass to sit on.
+    private func updateClockGlass() {
+        clockGlass.isHidden = isOnDock || !clockView.face.isClear
     }
 
     // MARK: Dragging
 
-    /// The bar slides along the Dock with the pointer.
+    /// The pieces slide along the Dock with the pointer.
     private func drag(by distance: CGFloat) {
         let start = dragStart ?? panel.frame
         dragStart = start
@@ -146,38 +211,48 @@ final class BarOverlayController {
         var moved = start
         moved.origin.x = min(max(start.minX + distance, screen.frame.minX), screen.frame.maxX - start.width)
         panel.setFrameOrigin(moved.origin)
-        frame = moved
-        settledFrame = nil
+        settled = nil
     }
 
     /// On release the slot is moved to the nearest gap in the Dock; `place` then settles
-    /// the bar into it (or back where it was, if nothing moved).
+    /// the pieces into it (or back where they were, if nothing moved).
     private func endDrag() {
         dragStart = nil
         onDrop?(panel.frame.midX)
     }
 
-    /// The bar across the spacers, the same height as the icons beside it and on the same
-    /// line, so it reads as one wide icon. Nil while the Dock is off screen (hidden).
-    private static func slotFrame(covering spacers: [NSRect]) -> NSRect? {
-        guard let first = spacers.first, let last = spacers.last else { return nil }
+    /// The bar across the first three spacers and the clock on the fourth, each the same
+    /// height as the icons beside it and on the same line, so they read as one wide icon and
+    /// one ordinary one. Nil while the Dock is off screen (hidden).
+    private static func slotLayout(covering spacers: [NSRect]) -> Layout? {
+        guard spacers.count >= DockSlot.barSpacers, let first = spacers.first else { return nil }
         let tile = first.width - 2 * tileSidePadding
         let inset = tile * iconInset
-        let bar = NSRect(
-            x: first.minX + tileSidePadding + inset,
-            y: first.minY + tileBottomOffset + inset,
-            width: last.maxX - first.minX - 2 * (tileSidePadding + inset),
-            height: tile - 2 * inset)
-        guard bar.height >= 24, NSScreen.screens.contains(where: { $0.frame.contains(bar) }) else { return nil }
-        return bar
+        func piece(from left: NSRect, to right: NSRect) -> NSRect {
+            NSRect(
+                x: left.minX + tileSidePadding + inset,
+                y: left.minY + tileBottomOffset + inset,
+                width: right.maxX - left.minX - 2 * (tileSidePadding + inset),
+                height: tile - 2 * inset)
+        }
+        let layout = Layout(
+            bar: piece(from: first, to: spacers[DockSlot.barSpacers - 1]),
+            clock: spacers.count > DockSlot.barSpacers
+                ? piece(from: spacers[DockSlot.barSpacers], to: spacers[DockSlot.barSpacers]) : nil)
+        guard layout.bar.height >= 24, NSScreen.screens.contains(where: { $0.frame.contains(layout.frame) })
+        else { return nil }
+        return layout
     }
 
-    private static func looseFrame() -> NSRect? {
+    private static func looseLayout() -> Layout? {
         guard let screen = NSScreen.screens.first else { return nil }
-        return NSRect(
-            x: screen.frame.maxX - looseMargin - looseSize.width,
-            y: screen.frame.minY + looseMargin,
-            width: looseSize.width, height: looseSize.height)
+        let clock = NSRect(
+            x: screen.frame.maxX - looseMargin - looseSize.height, y: screen.frame.minY + looseMargin,
+            width: looseSize.height, height: looseSize.height)
+        let bar = NSRect(
+            x: clock.minX - looseGap - looseSize.width, y: clock.minY, width: looseSize.width,
+            height: looseSize.height)
+        return Layout(bar: bar, clock: clock)
     }
 }
 
@@ -187,9 +262,8 @@ final class BarOverlayController {
 /// Drawn with Core Graphics rather than SwiftUI: this view repaints twice a second for as
 /// long as the Mac is on, and the SwiftUI version spent about 5% of a core doing it.
 final class BarContentView: NSView {
-    /// The macOS icon grid's corner radius (23.5 on a 103-unit body), so the bar's corners
-    /// match the icons beside it.
-    static let cornerRadiusRatio: CGFloat = 23.5 / 103
+    /// The bar's corners match the icons beside it.
+    static let cornerRadiusRatio = FaceCanvas.cornerRadiusRatio
 
     var snapshot: MemorySnapshot?
     var history = PressureHistory(capacity: 2)

@@ -1,21 +1,27 @@
 import AppKit
 
-/// Relay has no Dock tile of its own. It keeps one Liquid Glass bar laid over a slot
-/// of three blank spacers in the Dock; clicking the bar opens the full readout above it.
+/// Relay has no Dock tile of its own. It keeps a Liquid Glass memory bar and a clock laid
+/// over a slot of blank spacers in the Dock; clicking the bar opens the full readout above
+/// it, and clicking the clock opens its faces and time zones.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = MemoryModel()
+    private let clock = ClockModel()
     private let locator = DockLocator()
     private var detailPanel: DetailPanelController?
+    private var clockPanel: ClockPanelController?
     private var bar: BarOverlayController?
     private var trackingTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         model.start()
+        clock.start()
         detailPanel = DetailPanelController(model: model)
+        clockPanel = ClockPanelController(model: clock)
 
-        let bar = BarOverlayController(model: model)
+        let bar = BarOverlayController(model: model, clock: clock)
         bar.onClick = { [weak self] in self?.toggleDetails() }
+        bar.onClockClick = { [weak self] in self?.toggleClockSettings() }
         bar.menuProvider = { [weak self] in self?.makeMenu() }
         bar.onDrop = { [weak self] x in
             // Nothing to rearrange until the slot exists and the Dock can be read.
@@ -48,8 +54,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Actions
 
+    // The two panels open over the same stretch of screen, so only one is open at a time.
+
     @objc private func toggleDetails() {
-        detailPanel?.toggle(above: bar?.frame)
+        clockPanel?.hide()
+        detailPanel?.toggle(above: bar?.barFrame)
+    }
+
+    @objc private func toggleClockSettings() {
+        detailPanel?.hide()
+        clockPanel?.toggle(above: bar?.clockFrame ?? bar?.barFrame)
     }
 
     @objc private func openActivityMonitor() {
@@ -62,6 +76,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func addSlotToDock() {
         DockSlot.install()
+    }
+
+    @objc private func addClockToDock() {
+        DockSlot.addClockSpace()
     }
 
     @objc private func toggleOpenAtLogin() {
@@ -83,14 +101,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.addItem(withTitle: "Show or Hide Details", action: #selector(toggleDetails), keyEquivalent: "")
         menu.addItem(withTitle: "Open Activity Monitor", action: #selector(openActivityMonitor), keyEquivalent: "")
+        menu.addItem(
+            withTitle: "Clock Face and Time Zone…", action: #selector(toggleClockSettings), keyEquivalent: "")
 
         // Setup steps appear only while they are still needed.
         let needsAccess = !DockLocator.isTrusted
         let needsSlot = !DockSlot.isInstalled
-        if needsAccess || needsSlot {
+        let needsClockSpace = !needsSlot && !DockSlot.hasClockSpace
+        if needsAccess || needsSlot || needsClockSpace {
             menu.addItem(.separator())
             if needsSlot {
                 menu.addItem(withTitle: "Add Slot to Dock", action: #selector(addSlotToDock), keyEquivalent: "")
+            }
+            if needsClockSpace {
+                menu.addItem(withTitle: "Add Clock to Dock", action: #selector(addClockToDock), keyEquivalent: "")
             }
             if needsAccess {
                 menu.addItem(
@@ -122,6 +146,16 @@ if let flag = arguments.firstIndex(of: "--render-preview"), arguments.indices.co
     exit(Preview.write(to: arguments[flag + 1]) ? 0 : 1)
 }
 
+// `--render-faces <png>` draws every clock face into one image; see FaceSheet for its options.
+if let flag = arguments.firstIndex(of: "--render-faces"), arguments.indices.contains(flag + 1) {
+    exit(FaceSheet.write(to: arguments[flag + 1]) ? 0 : 1)
+}
+
+// `--render-clock-panel <png>` draws the clock's panel of faces and time zones.
+if let flag = arguments.firstIndex(of: "--render-clock-panel"), arguments.indices.contains(flag + 1) {
+    exit(ClockPanelPreview.write(to: arguments[flag + 1]) ? 0 : 1)
+}
+
 // `--move-slot <x>` does what dropping the bar at screen position x does; for scripting and tests.
 if let flag = arguments.firstIndex(of: "--move-slot"), arguments.indices.contains(flag + 1),
     let x = Double(arguments[flag + 1])
@@ -140,9 +174,14 @@ if let flag = arguments.firstIndex(of: "--open-at-login"), arguments.indices.con
     }
 }
 
-// `--remove-slot` takes Relay's three spaces out of the Dock, as the menu item does.
+// `--remove-slot` takes Relay's spaces out of the Dock, as the menu item does.
 if arguments.contains("--remove-slot") {
     exit(DockSlot.remove() ? 0 : 1)
+}
+
+// `--add-clock-space` widens a slot made before Relay had a clock, as the menu item does.
+if arguments.contains("--add-clock-space") {
+    exit(DockSlot.addClockSpace() ? 0 : 1)
 }
 
 let app = NSApplication.shared

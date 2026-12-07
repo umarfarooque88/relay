@@ -1,4 +1,5 @@
 import AppKit
+import ClockKit
 import MemoryKit
 import SwiftUI
 
@@ -64,6 +65,54 @@ enum Preview {
         }
         NSGraphicsContext.restoreGraphicsState()
 
+        guard let png = bitmap.representation(using: .png, properties: [:]) else { return false }
+        return (try? png.write(to: URL(fileURLWithPath: path))) != nil
+    }
+}
+
+/// Renders the clock's panel to an image (`Relay --render-clock-panel <png>`), with a flat
+/// backdrop standing in for its glass. `--face <id>` picks the face shown as chosen,
+/// `--place <name>` the city the clock is set to, `--query <text>` types into the search
+/// field (and waits for the online lookup), and `--light` shows it in light appearance.
+@MainActor
+enum ClockPanelPreview {
+    static func write(to path: String) -> Bool {
+        let arguments = CommandLine.arguments
+        func value(after flag: String) -> String? {
+            guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else { return nil }
+            return arguments[index + 1]
+        }
+        let isLight = arguments.contains("--light")
+
+        // Nothing chosen here is saved.
+        let model = ClockModel(defaults: nil)
+        model.isWatched = true
+        if let face = value(after: "--face") { model.settings.faceID = face }
+        if let place = value(after: "--place").flatMap({ PlaceCatalog.shared.search($0).first }) {
+            model.settings.place = place
+        }
+        let search = PlaceSearch()
+        if let query = value(after: "--query") { search.query = query }
+
+        let content = ClockPanelView(model: model, search: search)
+            .background(Color(white: isLight ? 0.93 : 0.2), in: .rect(cornerRadius: 26))
+            .environment(\.colorScheme, isLight ? .light : .dark)
+        // The gallery is made of AppKit views, which only draw inside a window.
+        _ = NSApplication.shared
+        let hosting = NSHostingView(rootView: content)
+        hosting.frame = NSRect(origin: .zero, size: ClockPanelView.size)
+        let window = NSWindow(
+            contentRect: hosting.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: isLight ? .aqua : .darkAqua)
+        window.backgroundColor = .clear
+        window.isOpaque = false
+        window.contentView = hosting
+        // Time for the layout to settle and, when something was typed, for Maps to answer.
+        RunLoop.main.run(until: Date().addingTimeInterval(search.query.isEmpty ? 0.4 : 4))
+        hosting.layoutSubtreeIfNeeded()
+
+        guard let bitmap = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { return false }
+        hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
         guard let png = bitmap.representation(using: .png, properties: [:]) else { return false }
         return (try? png.write(to: URL(fileURLWithPath: path))) != nil
     }

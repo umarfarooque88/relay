@@ -1,45 +1,61 @@
 import AppKit
 import ApplicationServices
 
-/// The bar's place in the Dock is three blank spacer tiles in a row. Spacers are the only
-/// Dock items with no running-app dot and no hover name, so they hold the space while the
-/// glass bar window is laid over them.
+/// Relay's place in the Dock is a row of blank spacer tiles: three under the memory bar and
+/// a fourth under the clock. Spacers are the only Dock items with no running-app dot and no
+/// hover name, so they hold the space while Relay's own window is laid over them.
 enum DockSlot {
-    static let spacerCount = 3
+    /// How many spacers the memory bar covers.
+    static let barSpacers = 3
+    /// The whole slot: the bar's spacers and one more for the clock.
+    static let spacerCount = 4
 
     private static var domain: CFString { "com.apple.dock" as CFString }
     private static let sections = ["persistent-apps", "persistent-others"]
 
-    /// Whether the Dock's settings contain the slot: three spacers next to each other.
-    static var isInstalled: Bool {
+    /// Whether the Dock's settings contain a slot, with or without the clock's space.
+    static var isInstalled: Bool { installedSpacers >= barSpacers }
+
+    /// Whether the slot has the fourth space. A slot made before Relay had a clock does not.
+    static var hasClockSpace: Bool { installedSpacers >= spacerCount }
+
+    private static var installedSpacers: Int {
         CFPreferencesAppSynchronize(domain)
-        return sections.contains { runOfSpacers(in: entries(of: $0)) != nil }
+        return sections.compactMap { slot(in: entries(of: $0))?.count }.max() ?? 0
     }
 
     private static func entries(of section: String) -> [Any] {
         CFPreferencesCopyAppValue(section as CFString, domain) as? [Any] ?? []
     }
 
-    /// Where the first three adjacent spacers start, if there are any.
-    private static func runOfSpacers(in entries: [Any]) -> Int? {
-        var run = 0
-        for (index, entry) in entries.enumerated() {
-            let isSpacer = (entry as? [String: Any])?["tile-type"] as? String == "spacer-tile"
-            run = isSpacer ? run + 1 : 0
-            if run == spacerCount { return index - run + 1 }
+    private static func slot(in entries: [Any]) -> Range<Int>? {
+        slot(among: entries.map { ($0 as? [String: Any])?["tile-type"] as? String == "spacer-tile" })
+    }
+
+    /// The slot in a row of Dock items, given which of them are spacers: the first run of
+    /// at least three in a row, and no more than four of it.
+    static func slot(among isSpacer: [Bool]) -> Range<Int>? {
+        var start: Int?
+        for index in 0...isSpacer.count {
+            if index < isSpacer.count, isSpacer[index] {
+                start = start ?? index
+            } else if let begin = start {
+                if index - begin >= barSpacers { return begin..<min(index, begin + spacerCount) }
+                start = nil
+            }
         }
         return nil
     }
 
-    /// Takes the slot's three spacers back out of the Dock and restarts the Dock.
+    /// Takes the slot's spacers back out of the Dock and restarts the Dock.
     /// Returns false, changing nothing, if there is no slot.
     @discardableResult
     static func remove() -> Bool {
         CFPreferencesAppSynchronize(domain)
         for section in sections {
             var entries = entries(of: section)
-            guard let start = runOfSpacers(in: entries) else { continue }
-            entries.removeSubrange(start..<start + spacerCount)
+            guard let slot = slot(in: entries) else { continue }
+            entries.removeSubrange(slot)
             CFPreferencesSetAppValue(section as CFString, entries as CFArray, domain)
             guard CFPreferencesAppSynchronize(domain) else { return false }
             restartDock()
@@ -48,8 +64,8 @@ enum DockSlot {
         return false
     }
 
-    /// Adds three spacers at the right-hand end of the Dock (before the Trash) and restarts
-    /// the Dock so it picks them up. They can be dragged elsewhere, or out, like any Dock item.
+    /// Adds the slot at the right-hand end of the Dock (before the Trash) and restarts the
+    /// Dock so it picks it up. The spacers can be dragged elsewhere, or out, like any Dock item.
     static func install() {
         for _ in 0..<spacerCount {
             run(
@@ -58,6 +74,24 @@ enum DockSlot {
                     #"{"tile-data"={}; "tile-type"="spacer-tile";}"#])
         }
         restartDock()
+    }
+
+    /// Widens a three-space slot by the one space the clock needs, to the right of the bar,
+    /// and restarts the Dock. Returns false, changing nothing, if there is no such slot.
+    @discardableResult
+    static func addClockSpace() -> Bool {
+        CFPreferencesAppSynchronize(domain)
+        for section in sections {
+            var entries = entries(of: section)
+            guard let slot = slot(in: entries), slot.count == barSpacers else { continue }
+            let spacer: [String: Any] = ["tile-data": [String: Any](), "tile-type": "spacer-tile"]
+            entries.insert(spacer, at: slot.upperBound)
+            CFPreferencesSetAppValue(section as CFString, entries as CFArray, domain)
+            guard CFPreferencesAppSynchronize(domain) else { return false }
+            restartDock()
+            return true
+        }
+        return false
     }
 
     static func restartDock() {
@@ -79,9 +113,10 @@ enum DockSlot {
 @MainActor
 final class DockLocator {
     enum Slot {
-        /// The three spacers' frames, left to right, in Cocoa screen coordinates.
+        /// The spacers' frames, left to right, in Cocoa screen coordinates: three for the
+        /// bar, and a fourth for the clock if the slot has one.
         case found([NSRect])
-        /// No run of three spacers in the Dock, or the Dock cannot be read.
+        /// No slot in the Dock, or the Dock cannot be read.
         case missing
     }
 
@@ -98,12 +133,12 @@ final class DockLocator {
     }
 
     func locate() -> Slot {
-        if spacers.count != DockSlot.spacerCount {
+        if spacers.isEmpty {
             // Walking the whole Dock costs ~25 ms, so do it at most once a second.
             guard Date().timeIntervalSince(lastSearch) >= 1 else { return .missing }
             lastSearch = Date()
             spacers = findSpacers()
-            guard spacers.count == DockSlot.spacerCount else { return .missing }
+            guard !spacers.isEmpty else { return .missing }
         }
         guard let primaryHeight = NSScreen.screens.first?.frame.height else { return .missing }
 
@@ -125,11 +160,11 @@ final class DockLocator {
         return .found(frames)
     }
 
-    /// The first three spacers that sit next to each other in the Dock.
+    /// The slot's spacers, as the Dock is showing them.
     private func findSpacers() -> [AXUIElement] {
         let items = Self.dockItems()
-        guard let start = Self.slotStart(in: items) else { return [] }
-        return items[start..<start + DockSlot.spacerCount].map(\.element)
+        guard let slot = Self.slot(in: items) else { return [] }
+        return items[slot].map(\.element)
     }
 
     // MARK: Moving the slot
@@ -144,15 +179,14 @@ final class DockLocator {
     /// Trash always last, so those are the limits.
     func moveSlot(nearX x: CGFloat) -> Bool {
         let items = Self.dockItems()
-        let count = DockSlot.spacerCount
         let separators = items.indices.filter { items[$0].subrole == "AXSeparatorDockItem" }
         guard
-            let slotStart = Self.slotStart(in: items),
+            let slot = Self.slot(in: items),
             let firstSeparator = separators.first, let lastSeparator = separators.last,
             let trash = items.lastIndex(where: { $0.subrole == "AXTrashDockItem" }),
             firstSeparator >= 1, trash > lastSeparator
         else { return false }
-        let slot = slotStart..<slotStart + count
+        let count = slot.count
 
         // Each section, matched one-to-one against its array in the Dock's settings.
         // A section whose counts disagree is left alone rather than guessed at.
@@ -243,14 +277,9 @@ final class DockLocator {
         }
     }
 
-    /// Index of the first run of three spacers in a row.
-    private static func slotStart(in items: [Item]) -> Int? {
-        var run = 0
-        for (index, item) in items.enumerated() {
-            run = item.subrole == "AXSpacerDockItem" ? run + 1 : 0
-            if run == DockSlot.spacerCount { return index - run + 1 }
-        }
-        return nil
+    /// Where the slot is among the Dock's items.
+    private static func slot(in items: [Item]) -> Range<Int>? {
+        DockSlot.slot(among: items.map { $0.subrole == "AXSpacerDockItem" })
     }
 
     private static func children(of element: AXUIElement) -> [AXUIElement] {

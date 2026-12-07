@@ -1,13 +1,18 @@
 import AppKit
 import ServiceManagement
 
-/// The two things Relay needs before it can sit in the Dock, asked for in plain words the
-/// first time (and any later time one of them is missing). Declining either leaves Relay
-/// running in the corner of the screen, with the same steps in its right-click menu.
+/// The things Relay needs before it can sit in the Dock, asked for in plain words the
+/// first time (and any later time one of them is missing). Declining leaves Relay running
+/// with what it has - in the corner of the screen, or in the Dock without its clock - and
+/// the same steps in its right-click menu.
 @MainActor
 enum Setup {
     static func runIfNeeded() {
-        if !DockSlot.isInstalled { offerSlot() }
+        if !DockSlot.isInstalled {
+            offerSlot()
+        } else if !DockSlot.hasClockSpace {
+            offerClockSpace()
+        }
         if !DockLocator.isTrusted { offerAccess() }
     }
 
@@ -15,7 +20,8 @@ enum Setup {
         let alert = NSAlert()
         alert.messageText = "Give Relay a place in the Dock"
         alert.informativeText = """
-            Relay sits inside the Dock, on three blank spaces at its right-hand end. \
+            Relay sits inside the Dock, on four blank spaces at its right-hand end: three \
+            for the memory bar and one for the clock. \
             Adding them restarts the Dock once, which takes a couple of seconds. \
             You can take Relay out again at any time from its right-click menu.
             """
@@ -23,6 +29,21 @@ enum Setup {
         alert.addButton(withTitle: "Not Now")
         if present(alert) == .alertFirstButtonReturn {
             DockSlot.install()
+        }
+    }
+
+    /// For a slot made before Relay had a clock.
+    private static func offerClockSpace() {
+        let alert = NSAlert()
+        alert.messageText = "Make room for the clock"
+        alert.informativeText = """
+            Relay now has a clock, which sits beside the memory bar on one more blank space \
+            in the Dock. Adding it restarts the Dock once, which takes a couple of seconds.
+            """
+        alert.addButton(withTitle: "Add Clock to Dock")
+        alert.addButton(withTitle: "Not Now")
+        if present(alert) == .alertFirstButtonReturn {
+            DockSlot.addClockSpace()
         }
     }
 
@@ -54,7 +75,7 @@ enum Setup {
         let alert = NSAlert()
         alert.messageText = "Remove Relay from the Dock?"
         alert.informativeText = """
-            The three spaces Relay uses are taken out of the Dock, which restarts it once, \
+            The spaces Relay uses are taken out of the Dock, which restarts it once, \
             and Relay quits. It will no longer open at login.
             """
         alert.addButton(withTitle: "Remove and Quit")
