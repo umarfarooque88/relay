@@ -11,6 +11,9 @@ struct ChecksStyle: Identifiable, Sendable {
     /// Whether it has no ground of its own and needs glass behind it.
     let isClear: Bool
     let draw: @Sendable (ChecksCanvas) -> Void
+    /// Whether its ground is dark, so that what is written on it beneath the bar should be
+    /// light; nil for a ground that follows the appearance around it.
+    var groundIsDark: Bool?
 }
 
 /// The drawing surface handed to a style. Styles are designed on a bar 48 units tall with
@@ -23,8 +26,19 @@ struct ChecksCanvas {
     let isDark: Bool
     /// True while the bar sits on glass that is not its own.
     let isOnDock: Bool
+    /// The whole of what the style is to cover, when that is more than the bar: on a
+    /// widget the bar is the top of a square, and its ground runs on down beneath it.
+    var area: CGRect?
 
     enum Align { case left, center, right }
+
+    /// Everything the style covers: the bar, or the widget the bar heads.
+    var full: CGRect { area ?? rect }
+    /// How far below the bar's foot the ground runs, in units: 0 in the Dock, and less
+    /// than that on a widget. What reaches the foot of the bar should reach here instead.
+    var floor: CGFloat { (full.minY - rect.minY) / unit }
+    /// The height of everything the style covers, in units: 48 in the Dock.
+    var span: CGFloat { full.height / unit }
 
     var unit: CGFloat { rect.height / 48 }
     var width: CGFloat { rect.width / unit }
@@ -56,8 +70,20 @@ struct ChecksCanvas {
 
     /// The bar's shape: the icons' corners, stretched wide.
     var shape: CGPath {
-        RoundedRectangle(cornerRadius: rect.height * FaceCanvas.cornerRadiusRatio, style: .continuous)
-            .path(in: rect).cgPath
+        RoundedRectangle(cornerRadius: full.height * WidgetBar.cornerRatio(for: full), style: .continuous)
+            .path(in: full).cgPath
+    }
+
+    /// Fills whatever is clipped with colours running between two points, in units.
+    func gradient(_ colors: [NSColor], from start: CGPoint, to end: CGPoint) {
+        guard
+            let gradient = CGGradient(
+                colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors.map(\.cgColor) as CFArray,
+                locations: nil)
+        else { return }
+        context.drawLinearGradient(
+            gradient, start: point(start.x, start.y), end: point(end.x, end.y),
+            options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
     }
 
     /// Clips to the bar and fills it from top to bottom.
@@ -69,7 +95,9 @@ struct ChecksCanvas {
                 colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: [top.cgColor, bottom.cgColor] as CFArray,
                 locations: nil)
         else { return }
-        context.drawLinearGradient(gradient, start: point(0, 48), end: point(0, 0), options: [])
+        // Across the bar, and on in its last colour over whatever lies beneath it.
+        context.drawLinearGradient(
+            gradient, start: point(0, 48), end: point(0, 0), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
     }
 
     func fill(_ rect: CGRect, _ color: NSColor, radius: CGFloat = 0) {
@@ -215,8 +243,12 @@ enum ChecksStyles {
         ChecksStyle(id: "orbit", name: "Orbit", style: "Activity ring", isClear: true, draw: orbit),
         ChecksStyle(id: "pipeline", name: "Pipeline", style: "Workflow graph", isClear: true, draw: pipeline),
         ChecksStyle(id: "gauge", name: "Gauge", style: "Progress fill", isClear: false, draw: gauge),
-        ChecksStyle(id: "terminal", name: "Terminal", style: "Green phosphor", isClear: false, draw: terminal),
+        ChecksStyle(id: "terminal", name: "Terminal", style: "Green phosphor", isClear: false, draw: terminal, groundIsDark: true),
         ChecksStyle(id: "grotesk", name: "Grotesk", style: "Swiss typography", isClear: false, draw: grotesk),
+        ChecksStyle(id: "aurora", name: "Aurora", style: "Northern lights", isClear: false, draw: Atmospheres.beam, groundIsDark: true),
+        ChecksStyle(id: "horizon", name: "Horizon", style: "Sunrise", isClear: false, draw: Atmospheres.horizon, groundIsDark: true),
+        ChecksStyle(id: "lamps", name: "Lamp Panel", style: "Test-rack indicators", isClear: false, draw: Instruments.lampPanel, groundIsDark: true),
+        ChecksStyle(id: "display", name: "Stopwatch", style: "Liquid-crystal display", isClear: false, draw: Instruments.checksDisplay, groundIsDark: false),
     ]
 
     static var fallback: ChecksStyle { all[0] }
@@ -248,7 +280,7 @@ enum ChecksStyles {
     /// The twin of the memory bar: a quiet caption, the time as the one prominent figure,
     /// and a pill for every check where the memory bar has its graph.
     static func relay(_ c: ChecksCanvas) {
-        if c.isOnDock { BarContentView.drawEdgeLight(in: c.context, bounds: c.rect) }
+        if c.isOnDock { BarContentView.drawEdgeLight(in: c.context, bounds: c.full) }
         header(c)
         if c.hasChecks {
             c.pills(x: sides, y: 9, width: c.width - 2 * sides, height: 5)
@@ -294,7 +326,7 @@ enum ChecksStyles {
 
     /// The checks as a ring that closes as they finish, with the time beside it.
     static func orbit(_ c: ChecksCanvas) {
-        if c.isOnDock { BarContentView.drawEdgeLight(in: c.context, bounds: c.rect) }
+        if c.isOnDock { BarContentView.drawEdgeLight(in: c.context, bounds: c.full) }
         let centre = CGPoint(x: 27, y: 24)
         let radius: CGFloat = 14
         let count = Double(c.content.segments.count)
@@ -342,7 +374,7 @@ enum ChecksStyles {
 
     /// The checks as the stages of a workflow, joined by the line they run along.
     static func pipeline(_ c: ChecksCanvas) {
-        if c.isOnDock { BarContentView.drawEdgeLight(in: c.context, bounds: c.rect) }
+        if c.isOnDock { BarContentView.drawEdgeLight(in: c.context, bounds: c.full) }
         header(c)
         let states = c.content.segments
         guard !states.isEmpty else { return footnote(c) }
@@ -396,13 +428,13 @@ enum ChecksStyles {
         let filled = c.content.state == .running ? max(0.04, c.content.progress) : 1
         if let tint {
             c.context.saveGState()
-            c.context.clip(to: c.box(0, 0, c.width * filled, 48))
+            c.context.clip(to: c.box(0, 0, c.width * filled, c.span + c.floor))
             c.ground(tint.blended(withFraction: 0.18, of: .white) ?? tint, tint.blended(withFraction: 0.12, of: .black) ?? tint)
             c.context.restoreGState()
             // A soft edge where the fill has got to.
-            if filled < 1 { c.fill(c.box(c.width * filled - 0.5, 0, 1, 48), NSColor(white: 1, alpha: 0.35)) }
+            if filled < 1 { c.fill(c.box(c.width * filled - 0.5, 0, 1, c.span + c.floor), NSColor(white: 1, alpha: 0.35)) }
         }
-        BarContentView.drawEdgeLight(in: c.context, bounds: c.rect)
+        BarContentView.drawEdgeLight(in: c.context, bounds: c.full)
 
         let captionFont = c.system(10, .semibold)
         guard c.hasChecks else {
@@ -423,7 +455,7 @@ enum ChecksStyles {
         type(c.primary, c.secondary)
         if tint != nil {
             c.context.saveGState()
-            c.context.clip(to: c.box(0, 0, c.width * filled, 48))
+            c.context.clip(to: c.box(0, 0, c.width * filled, c.span + c.floor))
             type(.white, NSColor(white: 1, alpha: 0.82))
             c.context.restoreGState()
         }

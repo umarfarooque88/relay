@@ -11,11 +11,9 @@ final class DetailPanelController: NSObject, NSWindowDelegate {
     private let rising: RisingPanel
 
     init(model: MemoryModel) {
-        // Built once to be measured: the layout has a fixed width and a height that
-        // follows from its rows.
-        let fitted = NSHostingController(rootView: LivePanelView(model: model, onOpen: {}))
-            .sizeThatFits(in: NSSize(width: PanelView.width, height: 10_000))
-        let size = NSSize(width: PanelView.width, height: fitted.height.rounded(.up))
+        // The height is the content's own: it is told to the panel as soon as it is laid
+        // out, and again when the readout gives way to the gallery of styles.
+        let size = NSSize(width: PanelView.width, height: 340)
 
         let panel = KeyPanel(
             contentRect: NSRect(origin: .zero, size: size),
@@ -32,7 +30,8 @@ final class DetailPanelController: NSObject, NSWindowDelegate {
                 onOpen: { [weak rising] in
                     ActivityMonitor.open()
                     rising?.hide()
-                }))
+                },
+                onHeight: { [weak rising] in rising?.resize(height: $0) }))
         hosting.sizingOptions = []
 
         let glass = NSGlassEffectView()
@@ -71,19 +70,31 @@ enum ActivityMonitor {
 }
 
 /// The pieces in the Dock only display information, so the whole surface of each is one
-/// control: click, drag along the Dock, and right-click for a menu.
+/// control: click, and right-click for a menu. They do not drag: moving them means moving
+/// the spacers beneath, which the Dock only does by restarting, and a restart is too much
+/// to hang on a slip of the pointer. Like Finder and the Trash, they stay where they are.
+///
+/// A double-click lifts a piece out of the Dock to stand on the screen as a widget, and a
+/// double-click on the widget sends it back. Out there it is in a window of its own, and
+/// that window can be dragged about by the piece.
 final class SurfaceView: NSView {
     var menuProvider: (() -> NSMenu?)?
     var onClick: (() -> Void)?
-    /// Called with the horizontal distance
-    /// the pointer has travelled since the press, then once when the drag ends.
-    var onDrag: ((CGFloat) -> Void)?
-    var onDragEnd: (() -> Void)?
+    var onDoubleClick: (() -> Void)?
     /// Called on press and on release, for feedback that starts with the press.
     var onPressChange: ((Bool) -> Void)?
+    /// Set while the piece is a widget: a drag moves its window, and a drag on its
+    /// right-hand edge resizes it.
+    var dragsWindow = false {
+        didSet { window?.invalidateCursorRects(for: self) }
+    }
 
-    private var pressX: CGFloat?
-    private var isDragging = false
+    private var pressed: NSEvent?
+    /// A click that is waiting to see whether it is the first half of a double-click.
+    private var pendingClick: DispatchWorkItem?
+    /// How long a click waits for a second one: the user's own double-click speed, but
+    /// never so long that a plain click feels slow.
+    private static var clickDelay: TimeInterval { min(NSEvent.doubleClickInterval, 0.26) }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         frame.contains(point) ? self : nil
@@ -91,31 +102,102 @@ final class SurfaceView: NSView {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    // MARK: Resizing a widget
+
+    /// The strip down a widget's right-hand side that resizes it. A borderless window has
+    /// no edge of its own to take hold of.
+    private var grip: NSRect {
+        let width = min(14, bounds.width / 4)
+        return NSRect(x: bounds.maxX - width, y: bounds.minY, width: width, height: bounds.height)
+    }
+
+    /// The window's frame and the pointer's place when a resize began.
+    private var resizing: (frame: NSRect, pointer: CGFloat)?
+
+    override func resetCursorRects() {
+        if dragsWindow { addCursorRect(grip, cursor: .frameResize(position: .right, directions: .all)) }
+    }
+
+    /// Grows or shrinks the window with the pointer, in proportion, about its top-left corner.
+    private func resize(to pointer: CGFloat) {
+        guard let window, let resizing else { return }
+        let ratio = resizing.frame.width / resizing.frame.height
+        let width = min(max(resizing.frame.width + pointer - resizing.pointer, window.contentMinSize.width), window.contentMaxSize.width)
+        let height = width / ratio
+        window.setFrame(
+            NSRect(x: resizing.frame.minX, y: resizing.frame.maxY - height, width: width, height: height), display: true)
+        window.invalidateCursorRects(for: self)
+    }
+
+    /// A press that is waiting to be shown.
+    private var pendingPress: DispatchWorkItem?
+
+    /// Shows the piece as pressed, or no longer. Where a double-click means something, a
+    /// press is shown only once it has been held a moment: the two quick clicks of a
+    /// double-click then leave the piece as it was, with no flicker before it moves.
+    private func showPress(_ isPressed: Bool) {
+        pendingPress?.cancel()
+        pendingPress = nil
+        guard isPressed, onDoubleClick != nil else {
+            onPressChange?(isPressed)
+            return
+        }
+        let press = DispatchWorkItem { [weak self] in
+            self?.pendingPress = nil
+            self?.onPressChange?(true)
+        }
+        pendingPress = press
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: press)
+    }
+
     override func mouseDown(with event: NSEvent) {
-        // Screen coordinates, because the window moves under the pointer during a drag.
-        pressX = NSEvent.mouseLocation.x
-        onPressChange?(true)
+        if dragsWindow, let window, grip.contains(convert(event.locationInWindow, from: nil)) {
+            resizing = (window.frame, NSEvent.mouseLocation.x)
+            return
+        }
+        if event.clickCount == 2 {
+            // The second click of two: the first must not also count as a click.
+            pendingClick?.cancel()
+            pendingClick = nil
+            pressed = nil
+            showPress(false)
+            onDoubleClick?()
+        } else {
+            pressed = event
+            showPress(true)
+        }
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let onDrag, let pressX else { return }
-        let distance = NSEvent.mouseLocation.x - pressX
-        // A few points of slack, so a slightly unsteady click is still a click.
-        if isDragging || abs(distance) > 4 {
-            isDragging = true
-            onDrag(distance)
-        }
+        if resizing != nil { return resize(to: NSEvent.mouseLocation.x) }
+        guard dragsWindow, let pressed else { return }
+        // The window takes the drag from here, and no click follows it.
+        self.pressed = nil
+        showPress(false)
+        window?.performDrag(with: pressed)
     }
 
+    /// A press that ends on the piece is a click, however the pointer wandered meanwhile.
     override func mouseUp(with event: NSEvent) {
-        pressX = nil
-        onPressChange?(false)
-        if isDragging {
-            isDragging = false
-            onDragEnd?()
-        } else if event.clickCount == 1, bounds.contains(convert(event.locationInWindow, from: nil)) {
-            onClick?()
+        if resizing != nil {
+            resizing = nil
+            return
         }
+        guard pressed != nil else { return }
+        pressed = nil
+        showPress(false)
+        guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+        // With nothing to do on a double-click there is nothing to wait for.
+        guard onDoubleClick != nil else {
+            onClick?()
+            return
+        }
+        let click = DispatchWorkItem { [weak self] in
+            self?.pendingClick = nil
+            self?.onClick?()
+        }
+        pendingClick = click
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.clickDelay, execute: click)
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {

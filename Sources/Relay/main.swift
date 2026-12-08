@@ -32,12 +32,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         bar.onClockClick = { [weak self] in self?.toggleClockSettings() }
         bar.onChecksClick = { [weak self] in self?.toggleChecks() }
         bar.menuProvider = { [weak self] in self?.makeMenu() }
-        bar.onDrop = { [weak self] x in
-            // Nothing to rearrange until the slot exists and the Dock can be read.
-            guard let self, DockLocator.isTrusted else { return }
-            _ = self.locator.moveSlot(nearX: x)
+        // The first click of a double-click opens the piece's panel; it has no business
+        // staying open over a piece that has just moved.
+        bar.onWidgetChange = { [weak self] in
+            self?.detailPanel?.hide()
+            self?.clockPanel?.hide()
+            self?.checksPanel?.hide()
         }
         self.bar = bar
+        // `Relay --toggle-widget <piece>` asks the Relay that is running to do this.
+        DistributedNotificationCenter.default().addObserver(
+            forName: WidgetCommand.name, object: nil, queue: .main
+        ) { [weak self] note in
+            let piece = note.object as? String ?? ""
+            MainActor.assumeIsolated { self?.bar?.toggleWidget(named: piece) }
+        }
 
         // The Dock re-centres whenever an app opens or quits; follow it closely.
         placeBar()
@@ -81,6 +90,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         detailPanel?.hide()
         clockPanel?.hide()
         checksPanel?.toggle(above: bar?.checksFrame ?? bar?.barFrame)
+    }
+
+    // Moving Relay means reordering the Dock's settings and restarting the Dock, the only
+    // way it will read them again, so it is something asked for by name and never the
+    // result of a drag. Dragging the icons either side of Relay moves it with no restart.
+
+    @objc private func moveLeft() { move(by: -1) }
+    @objc private func moveRight() { move(by: 1) }
+
+    /// Moves the slot past the one Dock item on that side of it.
+    private func move(by direction: CGFloat) {
+        guard DockLocator.isTrusted, let slot = bar?.slotFrame, let tile = bar?.clockFrame?.width ?? bar?.barFrame?.height
+        else { return }
+        // A point a tile and a bit beyond the slot's edge is nearest the gap on the far
+        // side of its neighbour.
+        _ = locator.moveSlot(nearX: direction < 0 ? slot.minX - tile * 1.3 : slot.maxX + tile * 1.3)
     }
 
     @objc private func openActivityMonitor() {
@@ -145,6 +170,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         let login = menu.addItem(withTitle: "Open at Login", action: #selector(toggleOpenAtLogin), keyEquivalent: "")
         login.state = LoginItem.isOn ? .on : .off
+        if bar?.slotFrame != nil, DockLocator.isTrusted {
+            let move = NSMenuItem(title: "Move in Dock", action: nil, keyEquivalent: "")
+            let submenu = NSMenu()
+            submenu.addItem(withTitle: "Move Left", action: #selector(moveLeft), keyEquivalent: "")
+            submenu.addItem(withTitle: "Move Right", action: #selector(moveRight), keyEquivalent: "")
+            submenu.addItem(.separator())
+            let note = submenu.addItem(withTitle: "Restarts the Dock once", action: nil, keyEquivalent: "")
+            note.isEnabled = false
+            for item in submenu.items where item.action != nil { item.target = self }
+            move.submenu = submenu
+            menu.addItem(move)
+        }
         if !needsSlot {
             menu.addItem(withTitle: "Remove from Dock and Quit…", action: #selector(removeFromDock), keyEquivalent: "")
         }
@@ -191,6 +228,31 @@ if let flag = arguments.firstIndex(of: "--open-at-login"), arguments.indices.con
         print(LoginItem.isOn ? "on" : "off")
         exit(0)
     }
+}
+
+/// What `--toggle-widget` sends to the Relay that is already running.
+enum WidgetCommand {
+    static let name = Notification.Name("local.relay.toggle-widget")
+}
+
+// `--toggle-widget bar|clock|checks` does what a double-click on that piece does, in the
+// Relay that is running: out of the Dock as a widget, or back into it.
+if let flag = arguments.firstIndex(of: "--toggle-widget"), arguments.indices.contains(flag + 1) {
+    DistributedNotificationCenter.default().postNotificationName(
+        WidgetCommand.name, object: arguments[flag + 1], userInfo: nil, deliverImmediately: true)
+    // Time for it to be sent before this process goes.
+    RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+    exit(0)
+}
+
+// `--render-widgets <png>` draws the memory and checks widgets in every style.
+if let flag = arguments.firstIndex(of: "--render-widgets"), arguments.indices.contains(flag + 1) {
+    exit(WidgetSheet.write(to: arguments[flag + 1]) ? 0 : 1)
+}
+
+// `--render-memory <png>` draws the memory bar in every style, at three levels of pressure.
+if let flag = arguments.firstIndex(of: "--render-memory"), arguments.indices.contains(flag + 1) {
+    exit(MemorySheet.write(to: arguments[flag + 1]) ? 0 : 1)
 }
 
 // `--render-checks <png>` draws the checks bar in every style and state, from sample data.

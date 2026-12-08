@@ -116,6 +116,108 @@ private let answer = Data(
     #expect(try GitHub.pullRequests(from: partial).map(\.number) == [3])
 }
 
+@Test func readsEveryOpenPullRequestInTheUsersRepositories() throws {
+    func node(_ number: Int, by author: String) -> String {
+        """
+        {"id": "PR_\(number)", "number": \(number), "title": "Change \(number)", "isDraft": false,
+         "url": "https://github.com/acme/rocket/pull/\(number)", "headRefName": "b\(number)",
+         "author": {"login": "\(author)"}, "repository": {"nameWithOwner": "acme/rocket"},
+         "commits": {"nodes": []}}
+        """
+    }
+    // Number 1 is the user's own, so it is listed twice: once as theirs, once in its repository.
+    let answer = Data(
+        """
+        {"data": {"viewer": {"login": "umar",
+          "pullRequests": {"nodes": [\(node(1, by: "umar"))]},
+          "repositories": {"nodes": [
+            {"pullRequests": {"nodes": [\(node(2, by: "sam")), \(node(1, by: "umar"))]}},
+            null,
+            {"pullRequests": {"nodes": [\(node(3, by: "umar"))]}}]}}}}
+        """.utf8)
+    let pullRequests = try GitHub.pullRequests(from: answer)
+    #expect(pullRequests.map(\.number) == [1, 2, 3])
+    #expect(pullRequests.map(\.isMine) == [true, false, true])
+    #expect(pullRequests.map(\.author) == ["umar", "sam", "umar"])
+}
+
+@Test func asksOnlyAboutTheChosenRepositories() {
+    let query = GitHub.query(watching: ["acme/rocket", "acme/docs.site"])
+    #expect(query.contains(#"r0: repository(owner: "acme", name: "rocket")"#))
+    #expect(query.contains(#"r1: repository(owner: "acme", name: "docs.site")"#))
+    #expect(query.contains("login"))
+    // The recent repositories are not asked about once some have been chosen.
+    #expect(!query.contains("PUSHED_AT"))
+    // With none chosen it is the usual question.
+    #expect(GitHub.query(watching: []) == GitHub.query)
+}
+
+@Test func leavesOutNamesThatAreNotRepositories() {
+    // A saved name is written into the question, so it must be a name and nothing more.
+    #expect(GitHub.query(watching: [#"a/b") { viewer { id } } #"#, "no-slash", "a/b/c", ""]) == GitHub.query)
+    let query = GitHub.query(watching: [#"x/y" }"#, "acme/rocket"])
+    #expect(query.contains(#"r0: repository(owner: "acme", name: "rocket")"#))
+    #expect(!query.contains("x/y"))
+}
+
+@Test func readsTheChosenRepositoriesPullRequests() throws {
+    let answer = Data(
+        """
+        {"data": {"viewer": {"login": "umar"},
+          "r0": {"pullRequests": {"nodes": [{
+            "id": "PR_1", "number": 1, "title": "One", "isDraft": false, "url": null, "headRefName": "one",
+            "author": {"login": "sam"}, "repository": {"nameWithOwner": "acme/rocket"}, "commits": {"nodes": []}}]}},
+          "r1": null,
+          "r2": {"pullRequests": {"nodes": [{
+            "id": "PR_2", "number": 2, "title": "Two", "isDraft": false, "url": null, "headRefName": "two",
+            "author": {"login": "umar"}, "repository": {"nameWithOwner": "acme/docs"}, "commits": {"nodes": []}}]}}}}
+        """.utf8)
+    let pullRequests = try GitHub.pullRequests(from: answer)
+    #expect(pullRequests.map(\.number) == [1, 2])
+    #expect(pullRequests.map(\.isMine) == [false, true])
+    #expect(pullRequests.map(\.repository) == ["acme/rocket", "acme/docs"])
+}
+
+@Test func listsTheRepositoriesToChooseFrom() throws {
+    let answer = Data(
+        """
+        {"data": {"viewer": {"repositories": {"nodes": [
+          {"nameWithOwner": "acme/rocket"}, null, {"nameWithOwner": "umar/relay"}, {"nameWithOwner": "acme/docs"}]}}}}
+        """.utf8)
+    #expect(try GitHub.repositories(from: answer) == ["acme/rocket", "umar/relay", "acme/docs"])
+    #expect(throws: GitHub.Failure("Bad credentials")) {
+        try GitHub.repositories(from: Data(#"{"errors": [{"message": "Bad credentials"}]}"#.utf8))
+    }
+}
+
+@Test func showsOnlyTheChosenAuthorsPullRequests() {
+    func by(_ author: String, _ number: Int) -> PullRequest {
+        var pull = pullRequest(number, [])
+        pull.author = author
+        return pull
+    }
+    let all = [by("sam", 1), by("umar", 2), by("sam", 3), by("", 4), by("ada", 5)]
+    // Who there is to choose from, with how many each has open, the busiest first.
+    #expect(all.authors.map(\.name) == ["sam", "ada", "umar"])
+    #expect(all.authors.map(\.count) == [2, 1, 1])
+    #expect(all.written(by: ["sam"]).map(\.number) == [1, 3])
+    #expect(all.written(by: ["umar", "ada"]).map(\.number) == [2, 5])
+    // Nobody chosen is everybody.
+    #expect(all.written(by: []).map(\.number) == [1, 2, 3, 4, 5])
+    // Someone chosen who has nothing open leaves nothing to show.
+    #expect(all.written(by: ["zed"]).isEmpty)
+}
+
+@Test func putsTheUsersOwnBeforeOthersThatStandTheSame() {
+    var theirs = pullRequest(1, [check("a", .failed)])
+    theirs.isMine = false
+    let mine = pullRequest(2, [check("a", .failed)])
+    var theirsRunning = pullRequest(3, [check("a", .running)])
+    theirsRunning.isMine = false
+    // Something running still comes first, whoever's it is.
+    #expect([theirs, mine, theirsRunning].byUrgency.map(\.number) == [3, 2, 1])
+}
+
 @Test func passesOverAPullRequestItCannotRead() throws {
     // The second has no number; the first and the third are still worth showing.
     func node(_ number: String) -> String {

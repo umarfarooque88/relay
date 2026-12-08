@@ -95,6 +95,10 @@ public struct PullRequest: Hashable, Sendable, Identifiable {
     /// GitHub's own summary says something failed, which it can know of a check beyond
     /// the first hundred, the most that are asked for.
     public var rollupIsFailing: Bool
+    /// Who opened it, by their GitHub name; empty if GitHub did not say.
+    public var author = ""
+    /// Whether the signed-in user opened it. Other people's are shown too, after the user's own.
+    public var isMine = true
 
     public init(
         id: String, number: Int, title: String, repository: String, branch: String, url: URL? = nil,
@@ -177,17 +181,32 @@ public struct PullRequest: Hashable, Sendable, Identifiable {
 
 extension Collection where Element == PullRequest {
     /// The ones to look at first: running (the newest run before the rest), then failed,
-    /// then passed, then those with no checks. Otherwise in the order given.
+    /// then passed, then those with no checks; among those that stand the same, the
+    /// user's own before other people's. Otherwise in the order given.
     public var byUrgency: [PullRequest] {
-        func key(_ pullRequest: PullRequest, _ position: Int) -> (Int, TimeInterval, Int) {
-            switch pullRequest.state {
-            case .running: (0, -pullRequest.latestStart.timeIntervalSinceReferenceDate, position)
-            case .failed: (1, 0, position)
-            case .passed: (2, 0, position)
-            case .none: (3, 0, position)
+        func key(_ pullRequest: PullRequest, _ position: Int) -> (Int, Int, TimeInterval, Int) {
+            let theirs = pullRequest.isMine ? 0 : 1
+            return switch pullRequest.state {
+            case .running: (0, theirs, -pullRequest.latestStart.timeIntervalSinceReferenceDate, position)
+            case .failed: (1, theirs, 0, position)
+            case .passed: (2, theirs, 0, position)
+            case .none: (3, theirs, 0, position)
             }
         }
         return enumerated().sorted { key($0.element, $0.offset) < key($1.element, $1.offset) }.map(\.element)
+    }
+
+    /// Who opened these, each with how many they have open: the one with the most first,
+    /// and by name among those with as many. Pull requests with no author are left out.
+    public var authors: [(name: String, count: Int)] {
+        Dictionary(grouping: self.filter { !$0.author.isEmpty }, by: \.author)
+            .map { (name: $0.key, count: $0.value.count) }
+            .sorted { ($1.count, $0.name) < ($0.count, $1.name) }
+    }
+
+    /// Only those the given people opened; everyone's if nobody is given.
+    public func written(by authors: [String]) -> [PullRequest] {
+        authors.isEmpty ? Array(self) : filter { authors.contains($0.author) }
     }
 
     /// The pull request to show: the one the user chose while it is still open, and

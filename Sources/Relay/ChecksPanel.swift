@@ -72,18 +72,24 @@ struct ChecksPanelView: View {
     private static let rowsShown: CGFloat = 6.5
 
     @Environment(\.colorScheme) private var colorScheme
-    /// Whether the gallery of styles is showing in place of the checks.
-    @State var showsStyles = false
+    /// What the panel is showing: the checks, or one of the two things there are to choose.
+    enum Mode { case checks, styles, repositories }
+    @State var mode = Mode.checks
+    /// The owner the list of repositories is narrowed to; nil shows every owner's.
+    @State private var owner: String?
 
     var body: some View {
         VStack(spacing: 0) {
             Group {
-                if showsStyles {
-                    gallery
-                } else if let pull = model.shown {
-                    details(of: pull)
-                } else {
-                    nothing
+                switch mode {
+                case .styles: gallery
+                case .repositories: repositories
+                case .checks:
+                    if let pull = model.shown {
+                        details(of: pull)
+                    } else {
+                        nothing
+                    }
                 }
             }
             .frame(maxWidth: .infinity)
@@ -111,7 +117,8 @@ struct ChecksPanelView: View {
             Text("Style")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.secondary)
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 14) {
+            // Three across: there are a dozen of them.
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 12) {
                 ForEach(ChecksStyles.all) { style in
                     StyleTile(style: style, content: content, isChosen: style.id == model.styleID) {
                         model.styleID = style.id
@@ -174,7 +181,9 @@ struct ChecksPanelView: View {
                         .font(.system(size: 15, weight: .semibold))
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("\(pull.repository) #\(String(pull.number))\(pull.isDraft ? " · Draft" : "")")
+                    Text(
+                        "\(pull.repository) #\(String(pull.number))\(pull.isDraft ? " · Draft" : "")"
+                            + (pull.isMine || pull.author.isEmpty ? "" : " · \(pull.author)"))
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -228,7 +237,10 @@ struct ChecksPanelView: View {
         Menu {
             Picker("Pull Request", selection: Binding(get: { pull.id }, set: { model.chosenID = $0 })) {
                 ForEach(model.pullRequests) { other in
-                    Label("\(other.repositoryName) #\(String(other.number)) · \(other.title)", systemImage: Self.symbol(for: other.state))
+                    Label(
+                        "\(other.repositoryName) #\(String(other.number)) · \(other.title)"
+                            + (other.isMine || other.author.isEmpty ? "" : " (\(other.author))"),
+                        systemImage: Self.symbol(for: other.state))
                         .tag(other.id)
                 }
             }
@@ -254,21 +266,13 @@ struct ChecksPanelView: View {
 
     private func footer(_ pull: PullRequest?) -> some View {
         HStack(spacing: 8) {
-            Button(showsStyles ? "Done" : "Style", systemImage: showsStyles ? "checkmark" : "paintpalette") {
-                withAnimation(.snappy(duration: 0.2)) { showsStyles.toggle() }
-            }
-            .buttonStyle(QuietButtonStyle())
-            .fixedSize()
-            .help("Choose how the bar in the Dock looks")
-            if let branch = pull?.branch, !branch.isEmpty, !showsStyles {
-                Label(branch, systemImage: "arrow.triangle.branch")
-                    .labelStyle(.titleAndIcon)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .layoutPriority(1)
-                    .help(branch)
+            if mode == .checks {
+                Button("Style", systemImage: "paintpalette") { show(.styles) }
+                    .help("Choose how the bar in the Dock looks")
+                Button("Repos", systemImage: "square.stack.3d.up") { show(.repositories) }
+                    .help("Choose which repositories to watch")
+            } else {
+                Button("Done", systemImage: "checkmark") { show(.checks) }
             }
             Spacer(minLength: 4)
             if case .failed = model.problem {
@@ -277,13 +281,129 @@ struct ChecksPanelView: View {
                     .foregroundStyle(.secondary)
                     .help("GitHub could not be reached; this is how things stood when it last could.")
             }
-            if let pull {
+            if let pull, mode == .checks {
                 Button("Open on GitHub", systemImage: "arrow.up.forward") { open(pull.url) }
-                    .buttonStyle(QuietButtonStyle())
-                    .fixedSize()
                     .disabled(pull.url == nil)
+                    .help(pull.branch.isEmpty ? "" : "Branch \(pull.branch)")
             }
         }
+        .buttonStyle(QuietButtonStyle())
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func show(_ mode: Mode) {
+        withAnimation(.snappy(duration: 0.2)) { self.mode = mode }
+    }
+
+    // MARK: Repositories
+
+    /// As many repositories as one question to GitHub covers.
+    private static let mostWatched = 12
+
+    /// Which repositories to watch: an owner to narrow the list by, a tick for each one,
+    /// and whose pull requests to show in them.
+    private var repositories: some View {
+        let all = model.repositories
+        let owners = (all ?? []).reduce(into: [String]()) { found, name in
+            if let owner = Self.owner(of: name), !found.contains(owner) { found.append(owner) }
+        }
+        let listed = (all ?? []).filter { owner == nil || Self.owner(of: $0) == owner }
+        let isFull = model.watched.count >= Self.mostWatched
+        let authors = model.fetched.authors
+        let author = model.watchedAuthors.first
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("Repositories")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                // Whose pull requests, among the people who have one open in what is watched.
+                if !authors.isEmpty || author != nil {
+                    HeaderMenu(
+                        title: author ?? "Everyone",
+                        selection: Binding(get: { author }, set: { model.watchedAuthors = $0.map { [$0] } ?? [] })
+                    ) {
+                        Text("Everyone").tag(String?.none)
+                        ForEach(authors, id: \.name) { Text("\($0.name) (\($0.count))").tag(String?.some($0.name)) }
+                        if let author, !authors.contains(where: { $0.name == author }) {
+                            Text(author).tag(String?.some(author))
+                        }
+                    }
+                    .help("Show one person’s pull requests")
+                }
+                if owners.count > 1 {
+                    HeaderMenu(title: owner ?? "All Owners", selection: $owner) {
+                        Text("All Owners").tag(String?.none)
+                        ForEach(owners, id: \.self) { Text($0).tag(String?.some($0)) }
+                    }
+                    .help("Show one owner’s repositories")
+                }
+            }
+            Text(
+                model.watched.isEmpty
+                    ? "None chosen, so Relay shows your own pull requests and the repositories you pushed to last."
+                    : "Showing every open pull request in \(model.watched.count == 1 ? "the one chosen" : "the \(model.watched.count) chosen")."
+                        + (isFull ? " That is as many as can be watched at once." : "")
+            )
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+
+            if all == nil {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 30)
+            } else if listed.isEmpty {
+                Text("No repositories found.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 24)
+            } else {
+                ScrollView {
+                    VStack(spacing: 1) {
+                        ForEach(listed, id: \.self) { name in
+                            let isWatched = model.watched.contains(name)
+                            RepositoryRow(name: name, showsOwner: owner == nil, isWatched: isWatched) {
+                                if isWatched {
+                                    model.watched.removeAll { $0 == name }
+                                } else if !isFull {
+                                    model.watched.append(name)
+                                }
+                            }
+                            .disabled(isFull && !isWatched)
+                        }
+                    }
+                }
+                .scrollIndicators(.never)
+                .frame(height: min(CGFloat(listed.count), 7.5) * 31)
+                .padding(.horizontal, -8)
+            }
+
+            if owner != nil || !model.watched.isEmpty {
+                HStack(spacing: 8) {
+                    if let owner {
+                        let theirs = listed.filter { !model.watched.contains($0) }
+                        Button("Watch All of \(owner)") {
+                            model.watched += theirs.prefix(Self.mostWatched - model.watched.count)
+                        }
+                        .disabled(theirs.isEmpty || isFull)
+                    }
+                    if !model.watched.isEmpty {
+                        Button("Clear") { model.watched = [] }
+                            .help("Go back to your own pull requests and your recent repositories")
+                    }
+                }
+                .buttonStyle(QuietButtonStyle())
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 18)
+        .padding(.bottom, 14)
+        .onAppear { model.loadRepositories() }
+    }
+
+    /// "acme" of "acme/rocket".
+    private static func owner(of repository: String) -> String? {
+        repository.split(separator: "/").first.map(String.init)
     }
 
     // MARK: Nothing to show
@@ -374,6 +494,101 @@ struct ChecksPanelView: View {
     }
 }
 
+/// The checks bar as a widget on the screen: what the Dock shows, and with it what the
+/// Dock has no room for - what the pull request is called, and its checks by name, the
+/// ones that need attention first.
+struct ChecksWidgetView: View {
+    let model: ChecksModel
+    /// A style to wear in place of the one chosen for the Dock; for pictures.
+    var wearing: ChecksStyle?
+    private var style: ChecksStyle { wearing ?? model.style }
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let content = ChecksBarContent(model: model)
+        // The style chosen for the Dock covers the whole widget: its bar across the top, and
+        // its ground on down beneath, with the rest written on that ground.
+        ZStack {
+            BarPreview(style: style, content: content, isWidget: true)
+            WidgetSquare {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let pull = model.shown {
+                        details(of: pull)
+                    } else {
+                        Spacer(minLength: 0)
+                        Image(systemName: content.symbol)
+                            .font(.system(size: 20, weight: .medium))
+                            .foregroundStyle(.tertiary)
+                            .frame(maxWidth: .infinity)
+                        Spacer(minLength: 0)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.bottom, 13)
+                .padding(.top, WidgetSquare<EmptyView>.side * (WidgetBar.aspect + WidgetBar.drop) + 2)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+            // Light lettering on a dark ground and dark on a light one, whatever the Mac is set to.
+            .environment(\.colorScheme, style.groundIsDark.map { $0 ? .dark : .light } ?? colorScheme)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func color(_ state: Check.State) -> Color {
+        // By the ground the widget is written on, which need not be the Mac's own appearance.
+        Color(nsColor: ChecksStyles.color(for: state, isDark: style.groundIsDark ?? (colorScheme == .dark)))
+    }
+
+    private func details(of pull: PullRequest) -> some View {
+        // As many checks as there is room for; the rest are counted.
+        let listed = ChecksPanelView.listed(pull.counted)
+        let shown = listed.prefix(listed.count > 3 ? 2 : 3)
+        // The face above already has the time and how far along it is; here is the rest.
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(pull.title)
+                .font(.system(size: 12, weight: .semibold))
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 8)
+            Text(Self.summary(of: pull).prefix(1).uppercased() + Self.summary(of: pull).dropFirst())
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .padding(.top, 1)
+
+            Spacer(minLength: 6)
+
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(shown) { check in
+                    HStack(spacing: 5) {
+                        Circle().fill(color(check.state)).frame(width: 6, height: 6)
+                        Text(check.name).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 4)
+                        Text(check.duration(at: model.now).map(DurationFormat.text) ?? "")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if listed.count > shown.count {
+                    Text("and \(listed.count - shown.count) more").foregroundStyle(.tertiary)
+                }
+            }
+            .font(.system(size: 10.5))
+        }
+    }
+
+    /// The panel's summary in as few words as fit on a line with the repository.
+    private static func summary(of pull: PullRequest) -> String {
+        let total = pull.counted.count
+        switch pull.state {
+        case .none: return "no checks"
+        case .running: return total == 0 ? "waiting" : "\(pull.finishedCount) of \(total) done"
+        case .passed: return total == 1 ? "1 passed" : "all \(total) passed"
+        case .failed: return "\(pull.failedCount) of \(total) failed"
+        }
+    }
+}
+
 /// A quiet capsule, the same in light and dark and on any glass: the one kind of button
 /// Relay's panels have.
 struct QuietButtonStyle: ButtonStyle {
@@ -389,6 +604,70 @@ struct QuietButtonStyle: ButtonStyle {
             .background(.primary.opacity(configuration.isPressed ? 0.18 : 0.09), in: .capsule)
             .opacity(isEnabled ? 1 : 0.4)
             .contentShape(.capsule)
+    }
+}
+
+/// A quiet capsule at the head of the list that names what is chosen and opens a menu of
+/// what else could be.
+private struct HeaderMenu<Choices: View>: View {
+    let title: String
+    @Binding var selection: String?
+    @ViewBuilder var choices: Choices
+
+    var body: some View {
+        Menu {
+            Picker(title, selection: $selection) { choices }
+                .pickerStyle(.inline)
+                .labelsHidden()
+        } label: {
+            HStack(spacing: 5) {
+                Text(title).lineLimit(1).truncationMode(.middle)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold))
+            }
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(QuietButtonStyle())
+        .fixedSize()
+    }
+}
+
+/// One repository to watch or not: its name, its owner where owners are mixed, and a tick.
+private struct RepositoryRow: View {
+    let name: String
+    let showsOwner: Bool
+    let isWatched: Bool
+    let toggle: () -> Void
+
+    @State private var isHovered = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        let halves = name.split(separator: "/", maxSplits: 1)
+        Button(action: toggle) {
+            HStack(spacing: 8) {
+                Image(systemName: isWatched ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 14))
+                    .foregroundStyle(isWatched ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.tertiary))
+                Text(halves.last.map(String.init) ?? name)
+                    .font(.system(size: 13))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 8)
+                if showsOwner, halves.count == 2 {
+                    Text(halves[0]).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 30)
+            .background(.primary.opacity(isHovered && isEnabled ? 0.08 : 0), in: .rect(cornerRadius: 8))
+            .opacity(isEnabled ? 1 : 0.4)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(isWatched ? .isSelected : [])
     }
 }
 
@@ -468,6 +747,8 @@ private struct StyleTile: View {
 private struct BarPreview: NSViewRepresentable {
     let style: ChecksStyle
     let content: ChecksBarContent
+    /// On a widget the bar heads a square, and its style covers the whole of it.
+    var isWidget = false
 
     func makeNSView(context: Context) -> ChecksBarView {
         let view = ChecksBarView(frame: .zero)
@@ -476,6 +757,7 @@ private struct BarPreview: NSViewRepresentable {
     }
 
     func updateNSView(_ view: ChecksBarView, context: Context) {
+        view.isWidget = isWidget
         view.show(content, style: style)
     }
 }
@@ -562,10 +844,11 @@ private struct CheckRow: View {
 private struct ProgressRing: View {
     let states: [Check.State]
     let color: (Check.State) -> Color
+    /// How thick the ring is drawn.
+    var width: CGFloat = 5.5
 
     var body: some View {
         Canvas { context, size in
-            let width: CGFloat = 5.5
             let radius = min(size.width, size.height) / 2 - width / 2
             let centre = CGPoint(x: size.width / 2, y: size.height / 2)
             func arc(from start: Double, to end: Double) -> Path {

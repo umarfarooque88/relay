@@ -13,6 +13,17 @@ final class MemoryModel {
     private(set) var snapshot: MemorySnapshot?
     private(set) var history = PressureHistory(capacity: MemoryModel.historyLength)
 
+    /// Which of the styles the bar in the Dock is drawn in. Saved as soon as it changes.
+    var styleID = UserDefaults.standard.string(forKey: "memory.style") ?? MemoryStyles.fallback.id {
+        didSet {
+            guard styleID != oldValue else { return }
+            UserDefaults.standard.set(styleID, forKey: "memory.style")
+            onChange?()
+        }
+    }
+
+    var style: MemoryStyle { MemoryStyles.style(id: styleID) }
+
     /// Called after every new reading, for views that are not SwiftUI.
     @ObservationIgnored var onChange: (() -> Void)?
     @ObservationIgnored private let sampler = MemorySampler()

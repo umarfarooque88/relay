@@ -25,13 +25,26 @@ enum GitHubCLI {
             .first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
 
-    /// The open pull requests, or why they could not be had. Blocks while `gh` runs (about
-    /// a second), so it is called away from the main thread.
-    static func pullRequests(timeout: TimeInterval = 20) -> Result<[PullRequest], ChecksProblem> {
+    /// The open pull requests, in the repositories the user chose to watch if any were
+    /// chosen, or why they could not be had.
+    static func pullRequests(watching repositories: [String] = []) -> Result<[PullRequest], ChecksProblem> {
+        ask(GitHub.query(watching: repositories), read: GitHub.pullRequests)
+    }
+
+    /// The repositories there are to choose from.
+    static func repositories() -> Result<[String], ChecksProblem> {
+        ask(GitHub.repositoriesQuery, read: GitHub.repositories)
+    }
+
+    /// Puts a question to GitHub and reads the answer, or says why it could not be had.
+    /// Blocks while `gh` runs (about a second), so it is called away from the main thread.
+    private static func ask<Answer>(
+        _ query: String, timeout: TimeInterval = 20, read: (Data) throws -> Answer
+    ) -> Result<Answer, ChecksProblem> {
         guard let tool = locate() else { return .failure(.noCLI) }
         let process = Process()
         process.executableURL = tool
-        process.arguments = ["api", "graphql", "-f", "query=\(GitHub.query)"]
+        process.arguments = ["api", "graphql", "-f", "query=\(query)"]
         var environment = ProcessInfo.processInfo.environment
         environment["GH_PROMPT_DISABLED"] = "1"
         environment["NO_COLOR"] = "1"
@@ -68,7 +81,7 @@ enum GitHubCLI {
         do {
             // GitHub can refuse part of the question and answer the rest; `gh` then exits
             // with an error, but what it printed is still good.
-            return .success(try GitHub.pullRequests(from: answer))
+            return .success(try read(answer))
         } catch {
             let said = String(decoding: complaint, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             if process.terminationStatus == 4 || said.contains("gh auth login") { return .failure(.signedOut) }
@@ -87,8 +100,11 @@ enum GitHubCLI {
 final class ChecksModel {
     private static let defaultsKey = "checks.chosen"
 
-    /// Most urgent first.
+    /// The pull requests on show, most urgent first: those of the chosen authors, among
+    /// all that GitHub sent.
     private(set) var pullRequests: [PullRequest] = []
+    /// Every pull request GitHub sent, whoever opened it.
+    private(set) var fetched: [PullRequest] = []
     /// Set while the last attempt to ask GitHub failed.
     private(set) var problem: ChecksProblem?
     /// False until GitHub has answered, or failed to, for the first time.
@@ -117,6 +133,64 @@ final class ChecksModel {
 
     var style: ChecksStyle { ChecksStyles.style(id: styleID) }
 
+    /// The repositories the user chose to watch, "acme/rocket". Empty watches the user's
+    /// own pull requests and the repositories they pushed to most recently.
+    var watched: [String] {
+        didSet {
+            guard watched != oldValue else { return }
+            defaults?.set(watched, forKey: Self.watchedKey)
+            // What is on show belongs to the old choice, and so do the people chosen in it.
+            hasLoaded = false
+            fetched = []
+            pullRequests = []
+            watchedAuthors = []
+            onChange?()
+            refresh()
+        }
+    }
+
+    /// Whose pull requests to show, by GitHub name, among those in the repositories being
+    /// watched. Empty shows everyone's.
+    var watchedAuthors: [String] {
+        didSet {
+            guard watchedAuthors != oldValue else { return }
+            defaults?.set(watchedAuthors, forKey: Self.authorsKey)
+            show()
+            onChange?()
+        }
+    }
+
+    /// Puts on show the chosen authors' share of what GitHub sent.
+    private func show() {
+        pullRequests = fetched.written(by: watchedAuthors).byUrgency
+        // A choice only lasts as long as its pull request is on show.
+        if let chosenID, problem == nil, hasLoaded, !pullRequests.contains(where: { $0.id == chosenID }) {
+            self.chosenID = nil
+        }
+        updateTicker()
+    }
+
+    private static let authorsKey = "checks.authors"
+
+    /// The repositories there are to choose from; nil until they have been asked for.
+    private(set) var repositories: [String]?
+
+    /// Asks GitHub which repositories there are, the first time the list is wanted.
+    func loadRepositories() {
+        guard repositories == nil, !isSample, !isListing else { return }
+        isListing = true
+        Task { [weak self] in
+            let result = await Task.detached(priority: .utility) { GitHubCLI.repositories() }.value
+            guard let self else { return }
+            self.isListing = false
+            // Whatever was chosen stays on the list, whether or not GitHub still offers it.
+            self.repositories = ((try? result.get()) ?? []) + self.watched.filter { !((try? result.get()) ?? []).contains($0) }
+        }
+    }
+
+    @ObservationIgnored private var isListing = false
+    private static let watchedKey = "checks.repositories"
+
     @ObservationIgnored var onChange: (() -> Void)?
     @ObservationIgnored private var polling: Task<Void, Never>?
     @ObservationIgnored private var ticker: Timer?
@@ -130,6 +204,8 @@ final class ChecksModel {
         self.defaults = defaults
         chosenID = defaults?.string(forKey: Self.defaultsKey)
         styleID = defaults?.string(forKey: Self.styleKey) ?? ChecksStyles.fallback.id
+        watched = defaults?.stringArray(forKey: Self.watchedKey) ?? []
+        watchedAuthors = defaults?.stringArray(forKey: Self.authorsKey) ?? []
     }
 
     /// A model that shows the given pull requests and never asks GitHub: for pictures, and
@@ -140,7 +216,12 @@ final class ChecksModel {
     ) {
         defaults = nil
         isSample = true
+        watched = []
+        // For pictures: the repositories the sample pull requests are in, and a few more.
+        repositories = ["acme/rocket", "acme/docs", "acme/launchpad", "umar/relay", "umar/dotfiles"]
+        fetched = sample
         pullRequests = sample.byUrgency
+        watchedAuthors = []
         self.problem = problem
         self.now = now
         self.chosenID = chosenID
@@ -173,10 +254,15 @@ final class ChecksModel {
         polling?.cancel()
         polling = Task { [weak self] in
             while !Task.isCancelled {
+                guard let asked = self?.watched else { return }
                 self?.isAsking = true
-                let result = await Task.detached(priority: .utility) { GitHubCLI.pullRequests() }.value
+                let result = await Task.detached(priority: .utility) {
+                    GitHubCLI.pullRequests(watching: asked)
+                }.value
                 guard let self else { return }
                 self.isAsking = false
+                // The choice of repositories changed while GitHub was answering: ask again.
+                guard asked == self.watched else { continue }
                 self.take(result)
                 try? await Task.sleep(for: .seconds(self.pullRequests.pollInterval))
             }
@@ -188,19 +274,15 @@ final class ChecksModel {
         now = Date()
         switch result {
         case .success(let fresh):
-            pullRequests = fresh.byUrgency
+            fetched = fresh
             problem = nil
         case .failure(let reason):
             problem = reason
             // A dropped connection keeps what was last known; without `gh` or a sign-in
             // there is nothing to keep.
-            if reason == .noCLI || reason == .signedOut { pullRequests = [] }
+            if reason == .noCLI || reason == .signedOut { fetched = [] }
         }
-        // A choice only lasts as long as its pull request is open.
-        if let chosenID, problem == nil, !pullRequests.contains(where: { $0.id == chosenID }) {
-            self.chosenID = nil
-        }
-        updateTicker()
+        show()
         onChange?()
     }
 
@@ -263,14 +345,20 @@ enum ChecksSamples {
                 check("spelling", "Docs", .passed, 5400, 5362), check("links", "Docs", .passed, 5400, 5341),
                 check("build site", "Pages", .passed, 5399, 5328),
             ])
-        return [running, failed, passed]
+        // Two people's work, so there is someone to choose between.
+        return zip([running, failed, passed], ["mira", "sam", "mira"]).map { pull, author in
+            var pull = pull
+            pull.author = author
+            return pull
+        }
     }
 }
 
 /// `--checks-status` prints what the Dock tile would show; for checking the GitHub sign-in.
 enum ChecksStatus {
     static func printNow() -> Bool {
-        switch GitHubCLI.pullRequests() {
+        // The same repositories the app itself is set to watch.
+        switch GitHubCLI.pullRequests(watching: UserDefaults.standard.stringArray(forKey: "checks.repositories") ?? []) {
         case .success(let pullRequests):
             print(pullRequests.isEmpty ? "No open pull requests." : "\(pullRequests.count) open:")
             let now = Date()

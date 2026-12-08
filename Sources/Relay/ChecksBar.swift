@@ -78,6 +78,28 @@ struct ChecksBarContent: Equatable {
     }
 }
 
+/// Where the bar goes on a widget: across the top of the square, in the proportions it has
+/// in the Dock, with the rest of the square beneath it for what the Dock has no room for.
+enum WidgetBar {
+    /// The bar's height as a share of the widget's width: 48 units to its 176.
+    static let aspect: CGFloat = 48.0 / 176
+
+    /// How far down from the widget's top edge the bar sits, as a share of its width, so
+    /// that nothing in the bar's corners is cut by the widget's own.
+    static let drop: CGFloat = 0.045
+
+    static func rect(in bounds: CGRect) -> CGRect {
+        let height = bounds.width * aspect
+        return CGRect(x: bounds.minX, y: bounds.maxY - bounds.width * drop - height, width: bounds.width, height: height)
+    }
+
+    /// The corners of whatever a style covers, as a share of its height: an icon's for a
+    /// bar in the Dock, and a desktop widget's gentler ones for a square.
+    static func cornerRatio(for area: CGRect) -> CGFloat {
+        area.width / max(area.height, 1) < 1.5 ? 0.135 : FaceCanvas.cornerRadiusRatio
+    }
+}
+
 /// The checks bar in the Dock, the twin of the memory bar, and every preview of it in the
 /// gallery of styles. Drawn with Core Graphics for the same reason the memory bar is.
 final class ChecksBarView: NSView {
@@ -109,8 +131,16 @@ final class ChecksBarView: NSView {
         guard let content, let context = NSGraphicsContext.current?.cgContext else { return }
         let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         context.saveGState()
-        style.draw(ChecksCanvas(context: context, rect: bounds, content: content, isDark: isDark, isOnDock: isOnDock))
+        style.draw(
+            ChecksCanvas(
+                context: context, rect: isWidget ? WidgetBar.rect(in: bounds) : bounds, content: content, isDark: isDark,
+                isOnDock: isOnDock, area: isWidget ? bounds : nil))
         context.restoreGState()
+    }
+
+    /// Set on a widget: the bar is the head of a square, and its style covers all of it.
+    var isWidget = false {
+        didSet { if isWidget != oldValue { needsDisplay = true } }
     }
 
     // The layer keeps its last drawing until told otherwise.

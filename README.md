@@ -24,13 +24,14 @@ Relay puts a Liquid Glass bar in your Dock that shows memory pressure as a numbe
   <img src="docs/screenshots/preview-light.png" width="400" alt="Relay readout and Dock bar, light appearance">
 </p>
 
-- **The bar** sits on three blank spacer tiles at the right-hand end of the Dock, with the clock on a fourth and the checks bar on three more. They follow the Dock as apps open and quit, and you can drag them to another spot.
+- **The bar** sits on three blank spacer tiles at the right-hand end of the Dock, with the clock on a fourth and the checks bar on three more. They follow the Dock as apps open and quit. To move them, drag the icons on either side across them, as you would rearrange any Dock icons; or choose **Move in Dock** from the right-click menu, which restarts the Dock once.
 - **The readout** rises from the bar when you click it:
   - **Memory Pressure**: percentage, level (Normal / Warning / Critical) and a 90-second graph
   - **Memory Used** out of installed memory, as one bar split into App Memory, Wired Memory, Compressed and Cached Files
   - **Swap Used**
 - **Live**: Relay reads the kernel every 0.5 s and updates immediately when the pressure level changes.
 - **Matches Activity Monitor**: the figures use the same formulas, checked against Activity Monitor on macOS 26.
+- **Six styles**, each drawn in code and chosen under **Style** in the readout. Relay is Liquid Glass. Three are scenes in which the last minute and a half is the landscape: Aurora (a curtain of light over a night sky), Tide (swells with foam on the crest) and Dusk (hills against the last of the light). Two are instruments drawn as objects: Panel Meter (a moving-coil meter with a needle over a printed card and an overload lamp) and Display (a liquid-crystal instrument with segment figures). Each changes colour at a warning and when pressure is critical.
 - **Right-click menu**: Show or Hide Details, Open Activity Monitor, Clock Face and Time Zone, Pull Request Checks, Open at Login, Remove from Dock, Quit.
 
 ## The clock
@@ -52,7 +53,7 @@ Relay puts a Liquid Glass bar in your Dock that shows memory pressure as a numbe
 
 ## The checks
 
-<img src="docs/screenshots/checks.png" alt="The checks bar in its six styles, each shown with checks running, failed, passed, and with no pull request open">
+<img src="docs/screenshots/checks.png" alt="The checks bar in its ten styles, each shown with checks running, failed, passed, and with no pull request open">
 
 <p align="center">
   <img src="docs/screenshots/checks-panel-dark.png" width="384" alt="The checks panel in dark appearance: the pull request, a ring of its checks, the time taken, and each check with its own time">
@@ -64,9 +65,18 @@ Relay puts a Liquid Glass bar in your Dock that shows memory pressure as a numbe
 - **Live**: the bar shows the pull request, how many of its checks are done, and the time they have taken so far, counting up by the second. When they finish it shows a tick or a cross and the total.
 - **Every check**: click the bar for the list, failures first, each with how long it took. Click a check to open its page on GitHub.
 - **Several pull requests**: the bar follows the one that needs you most (running, then failed, then passed). The button at the top of the panel switches to another, and the bar follows your choice until that pull request closes.
-- **Six styles**, each drawn in code: Relay (Liquid Glass), Orbit (an activity ring), Pipeline (a workflow graph), Gauge (the whole bar as a progress bar), Terminal and Grotesk. Choose one under **Style** in the panel.
-- **Your open pull requests, in any repository**, read through the [GitHub CLI](https://cli.github.com). Install it and run `gh auth login` once. Relay never sees or stores a token: it asks `gh` for your open pull requests and their checks, every 10 seconds while checks run and once a minute otherwise.
+- **Ten styles**, each drawn in code: Relay (Liquid Glass), Orbit (an activity ring), Pipeline (a workflow graph), Gauge (the whole bar as a progress bar), Terminal, Grotesk, two scenes, Aurora (a beam of light across a night sky) and Horizon (a sun that rises as checks pass), and two drawn as objects: Lamp Panel (a brushed plate with a jewel lamp for every check and a red timer) and Stopwatch (a liquid-crystal display). Choose one under **Style** in the panel.
+- **Your open pull requests in any repository, and everyone's in the eight repositories you pushed to most recently**, read through the [GitHub CLI](https://cli.github.com). Your own come first; the panel names the author of the others. Install the CLI and run `gh auth login` once. Relay never sees or stores a token: it asks `gh` for those pull requests and their checks, every 10 seconds while checks run and once a minute otherwise.
+- **Choose what to watch**: under **Repos** in the panel, narrow the list to one owner and tick up to twelve repositories. Relay then shows every open pull request in those and nothing else. The menu beside the owner's picks one person to see only their pull requests. **Clear** goes back to your own and your recent repositories.
 - **Time taken** counts the time checks were waiting or running. If one job is run again hours later, the hours between are not counted.
+
+## Widgets
+
+<img src="docs/screenshots/widgets.png" alt="The memory widget in its six styles and the checks widget in its ten, each a square covered edge to edge by its style">
+
+Double-click the memory bar, the clock or the checks bar and it lifts out of the Dock to stand on the screen as a square widget, above other windows and on every desktop. A widget wears the style chosen for its bar, over the whole of it: the bar across the top, its sky or plate or glass on down beneath, and written on that what the Dock has no room for. For memory that is how much is in use and what it is made of; for checks, the pull request's title and its checks by name. A faint outline keeps the widget's place in the Dock while it is out.
+
+Drag a widget to move it, and drag its right-hand edge to make it larger or smaller; it stays square. Double-click it, or its outline in the Dock, and it goes back. Relay remembers where each widget was left.
 
 ## Install
 
@@ -110,6 +120,9 @@ The binary also accepts some command-line flags:
 | `--open-at-login on\|off\|status` | Turns open at login on or off, or prints whether it's on |
 | `--move-slot <x>` | Moves the Dock slot near screen position x |
 | `--remove-slot` | Takes Relay's spacers out of the Dock |
+| `--render-widgets <png> [--light]` | Draws the memory and checks widgets in every style |
+| `--toggle-widget bar\|clock\|checks` | Does what a double-click on that piece does, in the Relay that is running |
+| `--render-memory <png> [--light]` | Draws the memory bar in every style, at normal, warning and critical pressure |
 | `--render-checks <png> [--light]` | Draws the checks bar in every style and state, from sample pull requests |
 | `--render-checks-panel <png> [--styles] [--style <id>] [--light]` | Draws the checks panel, or its gallery of styles |
 | `--demo-checks` | Runs Relay with sample pull requests in place of your own, to try the checks bar |

@@ -104,7 +104,8 @@ enum ChecksPanelPreview {
         final class Measured { var height: CGFloat = 240 }
         let measured = Measured()
         let content = ChecksPanelView(
-            model: model, onHeight: { measured.height = $0 }, showsStyles: arguments.contains("--styles")
+            model: model, onHeight: { measured.height = $0 },
+            mode: arguments.contains("--styles") ? .styles : arguments.contains("--repos") ? .repositories : .checks
         )
         .background(Color(white: isLight ? 0.93 : 0.2), in: .rect(cornerRadius: 26))
         .environment(\.colorScheme, isLight ? .light : .dark)
