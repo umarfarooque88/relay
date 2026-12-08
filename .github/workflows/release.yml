@@ -26,6 +26,12 @@ jobs:
           "$bin" --render-preview build/preview-light.png --light
           "$bin" --render-preview build/preview-high.png --high
           "$bin" --render-icon build/icon.png
+          "$bin" --render-faces build/faces.png
+          "$bin" --render-clock-panel build/clock-panel-dark.png --place Cupertino
+          "$bin" --render-clock-panel build/clock-panel-light.png --place Cupertino --light
+          "$bin" --render-checks build/checks.png
+          "$bin" --render-checks-panel build/checks-panel-dark.png
+          "$bin" --render-checks-panel build/checks-panel-light.png --light
 
       - name: Publish release
         env:

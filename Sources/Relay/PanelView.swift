@@ -3,10 +3,22 @@ import SwiftUI
 
 /// The readout bound to the live model.
 struct LivePanelView: View {
-    let model: MemoryModel
+    @Bindable var model: MemoryModel
+    let onOpen: () -> Void
+    /// Told how tall the content is, so the panel can be exactly that tall.
+    var onHeight: (CGFloat) -> Void = { _ in }
+    /// Whether the gallery of styles is showing in place of the readout.
+    @State private var showsStyles = false
 
     var body: some View {
-        PanelView(snapshot: model.snapshot, history: model.history)
+        PanelView(
+            snapshot: model.snapshot, history: model.history, onOpen: onOpen, styleID: $model.styleID,
+            showsStyles: $showsStyles
+        )
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }
+        // Pinned to the top while the panel catches up with a new height.
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 }
 
@@ -16,21 +28,91 @@ struct LivePanelView: View {
 struct PanelView: View {
     let snapshot: MemorySnapshot?
     let history: PressureHistory
+    /// Opens Activity Monitor; the button is drawn but does nothing in a picture.
+    var onOpen: () -> Void = {}
+    /// The style the bar in the Dock wears; nil in a picture, which offers no choice of one.
+    var styleID: Binding<String>?
+    /// Whether the gallery of styles is showing in place of the readout.
+    var showsStyles: Binding<Bool> = .constant(false)
 
-    static let width: CGFloat = 376
+    /// As wide as the checks' panel, with the same margins, hairlines and foot.
+    static let width: CGFloat = 384
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            pressure
+        VStack(alignment: .leading, spacing: 0) {
+            if showsStyles.wrappedValue, let styleID {
+                gallery(choosing: styleID)
+            } else {
+                VStack(alignment: .leading, spacing: 14) {
+                    pressure
+                    Hairline()
+                    usage
+                    Hairline()
+                    row(label: "Swap Used", bytes: snapshot?.swapUsed)
+                }
+                .padding(.top, 18)
+                .padding(.bottom, 14)
+            }
             Hairline()
-            usage
-            Hairline()
-            row(label: "Swap Used", bytes: snapshot?.swapUsed)
+            HStack(spacing: 8) {
+                if styleID != nil {
+                    let shows = showsStyles.wrappedValue
+                    Button(shows ? "Done" : "Style", systemImage: shows ? "checkmark" : "paintpalette") {
+                        withAnimation(.snappy(duration: 0.2)) { showsStyles.wrappedValue.toggle() }
+                    }
+                    .help("Choose how the bar in the Dock looks")
+                }
+                Spacer(minLength: 0)
+                if !showsStyles.wrappedValue {
+                    Button("Open Activity Monitor", systemImage: "arrow.up.forward", action: onOpen)
+                }
+            }
+            .buttonStyle(QuietButtonStyle())
+            .padding(.vertical, 12)
         }
         .padding(.horizontal, 20)
-        .padding(.top, 16)
-        .padding(.bottom, 16)
         .frame(width: Self.width)
+    }
+
+    // MARK: Styles
+
+    /// Every style, drawn as the bar in the Dock is right now; click one to wear it.
+    private func gallery(choosing styleID: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Caption("Style")
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 14) {
+                ForEach(MemoryStyles.all) { style in
+                    let isChosen = style.id == styleID.wrappedValue
+                    Button {
+                        styleID.wrappedValue = style.id
+                    } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            MemoryBarPreview(style: style, snapshot: snapshot, history: history)
+                                .aspectRatio(176.0 / 48, contentMode: .fit)
+                                // The clear styles need something to be clear over.
+                                .background(.primary.opacity(style.isClear ? 0.07 : 0), in: .rect(cornerRadius: 10))
+                                .padding(3)
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                        .strokeBorder(Color.accentColor, lineWidth: 2)
+                                        .opacity(isChosen ? 1 : 0)
+                                }
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(style.name).font(.system(size: 12, weight: .medium))
+                                Text(style.style).font(.system(size: 11)).foregroundStyle(.secondary)
+                            }
+                            .padding(.leading, 4)
+                        }
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(style.name), \(style.style)")
+                    .accessibilityAddTraits(isChosen ? .isSelected : [])
+                }
+            }
+        }
+        .padding(.top, 18)
+        .padding(.bottom, 16)
     }
 
     // MARK: Pressure
@@ -102,7 +184,7 @@ struct PanelView: View {
 
     /// What physical memory is holding, in the order Activity Monitor lists it. Cached files
     /// are memory the system can hand back at once, so they are drawn as a quiet grey.
-    private var parts: [Part] {
+    fileprivate var parts: [Part] {
         [
             Part(label: "App Memory", bytes: snapshot?.app, color: .blue),
             Part(label: "Wired Memory", bytes: snapshot?.wired, color: .orange),
@@ -133,13 +215,13 @@ struct PanelView: View {
     }
 
     /// Installed memory comes in whole gigabytes; "32 GB" reads better than "32.00 GB".
-    private static func installed(_ bytes: UInt64) -> String {
+    fileprivate static func installed(_ bytes: UInt64) -> String {
         let gigabytes = Double(bytes) / 1_073_741_824
         return gigabytes == gigabytes.rounded() ? String(format: "%.0f GB", gigabytes) : MemoryFormat.string(bytes)
     }
 
     /// "27.31 GB" as its number and its unit, so the unit can be set smaller.
-    private static func split(_ bytes: UInt64?) -> (value: String, unit: String) {
+    fileprivate static func split(_ bytes: UInt64?) -> (value: String, unit: String) {
         guard let bytes else { return ("–", "") }
         let text = MemoryFormat.string(bytes).split(separator: " ", maxSplits: 1)
         return (String(text.first ?? ""), text.count > 1 ? String(text[1]) : "")
@@ -191,6 +273,112 @@ private struct Hairline: View {
             .fill(.primary.opacity(0.1))
             .frame(height: 1)
     }
+}
+
+/// The Dock's own memory bar view, so a preview cannot differ from the real thing.
+private struct MemoryBarPreview: NSViewRepresentable {
+    let style: MemoryStyle
+    let snapshot: MemorySnapshot?
+    let history: PressureHistory
+    /// On a widget the bar heads a square, and its style covers the whole of it.
+    var isWidget = false
+
+    func makeNSView(context: Context) -> BarContentView {
+        let view = BarContentView(frame: .zero)
+        view.isOnDock = true
+        return view
+    }
+
+    func updateNSView(_ view: BarContentView, context: Context) {
+        view.isWidget = isWidget
+        view.style = style
+        view.snapshot = snapshot
+        view.history = history
+        view.needsDisplay = true
+    }
+}
+
+/// A widget's content is laid out once, on a square of 170 points, and scaled to whatever
+/// size the widget is dragged to, so it keeps its proportions as the clock's faces do.
+struct WidgetSquare<Content: View>: View {
+    static var side: CGFloat { 170 }
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        GeometryReader { proxy in
+            content
+                .frame(width: Self.side, height: Self.side)
+                .scaleEffect(min(proxy.size.width, proxy.size.height) / Self.side)
+                .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+    }
+}
+
+/// The memory bar as a widget on the screen: the bar itself in the style it wears in the
+/// Dock, and beneath it what the Dock has no room for - how much memory is in use, what
+/// it is made of, and swap.
+struct MemoryWidgetView: View {
+    let model: MemoryModel
+    /// A style to wear in place of the one chosen for the Dock; for pictures.
+    var wearing: MemoryStyle?
+    private var style: MemoryStyle { wearing ?? model.style }
+
+    var body: some View {
+        let snapshot = model.snapshot
+        let used = PanelView.split(snapshot?.used)
+        let parts = PanelView(snapshot: snapshot, history: model.history).parts
+        // The style chosen for the Dock covers the whole widget: its bar across the top, and
+        // its ground on down beneath, with the rest written on that ground.
+        ZStack {
+            MemoryBarPreview(style: style, snapshot: snapshot, history: model.history, isWidget: true)
+            WidgetSquare {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text(used.value).font(.system(size: 15, weight: .semibold, design: .rounded)).monospacedDigit()
+                    Text(used.unit).font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundStyle(.secondary)
+                    Spacer(minLength: 4)
+                    if let physical = snapshot?.physical {
+                        Text("of \(PanelView.installed(physical))")
+                            .font(.system(size: 10.5))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                CapacityBar(parts: parts, total: snapshot?.physical ?? 0)
+                    .frame(height: 6)
+                    .padding(.top, 5)
+                // What the bar is made of, and swap: the short names, for the room there is.
+                VStack(spacing: 3.5) {
+                    ForEach(Array(zip(["App", "Wired", "Compressed"], parts)), id: \.0) { name, part in
+                        HStack(spacing: 5) {
+                            Circle().fill(part.color).frame(width: 5.5, height: 5.5)
+                            Text(name).foregroundStyle(.secondary)
+                            Spacer(minLength: 4)
+                            Text(part.bytes.map(MemoryFormat.string) ?? "–").monospacedDigit()
+                        }
+                    }
+                    HStack(spacing: 5) {
+                        Circle().strokeBorder(.tertiary, lineWidth: 1).frame(width: 5.5, height: 5.5)
+                        Text("Swap").foregroundStyle(.secondary)
+                        Spacer(minLength: 4)
+                        Text(snapshot.map { MemoryFormat.string($0.swapUsed) } ?? "–").monospacedDigit()
+                    }
+                }
+                .font(.system(size: 10))
+                .padding(.top, 7)
+            }
+            .padding(.horizontal, 14)
+            .padding(.bottom, 13)
+            .padding(.top, WidgetSquare<EmptyView>.side * (WidgetBar.aspect + WidgetBar.drop) + 7)
+            .frame(maxHeight: .infinity, alignment: .top)
+            }
+            // Light lettering on a dark ground and dark on a light one, whatever the Mac is set to.
+            .environment(\.colorScheme, style.groundIsDark.map { $0 ? .dark : .light } ?? colorScheme)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @Environment(\.colorScheme) private var colorScheme
 }
 
 /// Physical memory as one bar, divided by what it holds; the unfilled remainder is free.

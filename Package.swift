@@ -6,7 +6,11 @@ let package = Package(
     platforms: [.macOS(.v26)],
     targets: [
         .target(name: "MemoryKit"),
-        .executableTarget(name: "Relay", dependencies: ["MemoryKit"]),
+        .target(name: "ClockKit"),
+        .target(name: "PRKit"),
+        .executableTarget(name: "Relay", dependencies: ["MemoryKit", "ClockKit", "PRKit"]),
         .testTarget(name: "MemoryKitTests", dependencies: ["MemoryKit"]),
+        .testTarget(name: "ClockKitTests", dependencies: ["ClockKit"]),
+        .testTarget(name: "PRKitTests", dependencies: ["PRKit"]),
     ]
 )
