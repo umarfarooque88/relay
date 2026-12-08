@@ -1,6 +1,13 @@
+## New in 1.1
+
+- **World clock** in the Dock, with a choice of faces and time zones.
+- **Pull request checks** in the Dock: live progress and time taken for every open pull request in the repositories you watch.
+- **Widgets**: double-click any piece to lift it out of the Dock as a square widget you can move and resize; double-click it again to send it back.
+- **Styles** for the memory bar and the checks bar.
+
 ## Install
 
-1. Download **Relay-1.0.zip** below and double-click it to unzip.
+1. Download **Relay-1.1.zip** below and double-click it to unzip.
 2. Drag **Relay.app** into your **Applications** folder.
 3. Open it. macOS blocks the first launch because Relay isn't notarized:
    open **System Settings › Privacy & Security**, scroll down, and click **Open Anyway** next to Relay.

@@ -32,6 +32,8 @@ jobs:
           "$bin" --render-checks build/checks.png
           "$bin" --render-checks-panel build/checks-panel-dark.png
           "$bin" --render-checks-panel build/checks-panel-light.png --light
+          "$bin" --render-memory build/memory.png
+          "$bin" --render-widgets build/widgets.png
 
       - name: Publish release
         env:
