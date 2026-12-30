@@ -58,6 +58,10 @@ private let comboFlags = combo.modifiers | 0x100  // plus a device-dependent bit
     #expect(dog.state == .ringing)
     do { let held = dog.handle(.keyDown(code: 2, flags: comboFlags | KeyCombo.shift), combo: combo, now: start); #expect(held) }
     #expect(dog.state == .ringing)
+    // Every key let go, then the combo typed cleanly.
+    for input: WatchdogInput in [.keyUp(code: 3), .keyUp(code: 2), .modifiers(flags: 0)] {
+        _ = dog.handle(input, combo: combo, now: start)
+    }
     _ = dog.handle(.keyDown(code: 2, flags: comboFlags), combo: combo, now: start)
     #expect(dog.state == .off)
     // Off, nothing is held back.
@@ -77,6 +81,45 @@ private let comboFlags = combo.modifiers | 0x100  // plus a device-dependent bit
     changed.style = "lamp"
     let again = try JSONDecoder().decode(WatchdogSettings.self, from: JSONEncoder().encode(changed))
     #expect(again == changed)
+}
+
+private let ctrlN = KeyCombo(keyCode: 45, modifiers: KeyCombo.control, display: "⌃N")
+private let keyM: UInt16 = 46
+
+/// Rings, then plays back key events: true for down, false for up, with the flags held.
+private func ringingDog(_ events: [(WatchdogInput)]) -> Watchdog {
+    var dog = Watchdog()
+    dog.arm(now: start, grace: 0)
+    _ = dog.handle(.press, combo: ctrlN, now: start)
+    for event in events { _ = dog.handle(event, combo: ctrlN, now: start) }
+    return dog
+}
+
+@Test func mashingKeysAroundTheComboDoesNotStopIt() {
+    // The report: ⌃, ⇧, M and N all at once, then ⇧ let go with the rest still down.
+    let dog = ringingDog([
+        .modifiers(flags: KeyCombo.control), .modifiers(flags: KeyCombo.control | KeyCombo.shift),
+        .keyDown(code: keyM, flags: KeyCombo.control | KeyCombo.shift),
+        .keyDown(code: 45, flags: KeyCombo.control | KeyCombo.shift),
+        .modifiers(flags: KeyCombo.control), .keyUp(code: 45),
+        .keyDown(code: 45, flags: KeyCombo.control),
+    ])
+    #expect(dog.state == .ringing)
+}
+
+@Test func aWrongKeySpoilsTheAttemptUntilEveryKeyIsLetGo() {
+    // M pressed and let go, but ⌃ held throughout: still spoiled.
+    var dog = ringingDog([
+        .modifiers(flags: KeyCombo.control), .keyDown(code: keyM, flags: KeyCombo.control), .keyUp(code: keyM),
+        .keyDown(code: 45, flags: KeyCombo.control),
+    ])
+    #expect(dog.state == .ringing)
+    // Everything let go, then ⌃N typed cleanly: stopped.
+    for event: WatchdogInput in [.keyUp(code: 45), .modifiers(flags: 0), .modifiers(flags: KeyCombo.control)] {
+        _ = dog.handle(event, combo: ctrlN, now: start)
+    }
+    _ = dog.handle(.keyDown(code: 45, flags: KeyCombo.control), combo: ctrlN, now: start)
+    #expect(dog.state == .off)
 }
 
 @Test func aComboNeedsAModifierOtherThanShift() {
