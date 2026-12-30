@@ -296,7 +296,7 @@ private func watchdogTap(
 struct WatchdogCover: View {
     var body: some View {
         VStack(spacing: 18) {
-            Image(systemName: "dog.fill").font(.system(size: 96))
+            Image(systemName: "lock.shield.fill").font(.system(size: 96))
             Text("This Mac is protected by Watchdog").font(.system(size: 34, weight: .bold, design: .rounded))
             Text("Only its owner can stop the alarm.").font(.title2).foregroundStyle(.white.opacity(0.75))
         }

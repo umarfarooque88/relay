@@ -65,7 +65,7 @@ struct WatchdogPanelView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label("Watchdog", systemImage: "dog.fill").font(.title3.bold())
+            Label("Watchdog", systemImage: "lock.shield.fill").font(.title3.bold())
             Text(
                 "Arm it before you step away. Any touch of the keyboard, mouse or trackpad sets off a loud alarm and covers the screen until your combo is typed."
             )
@@ -143,7 +143,7 @@ struct WatchdogTile: View {
                     Text("\(model.secondsLeft)")
                         .font(.system(size: side * 0.5, weight: .bold, design: .rounded)).monospacedDigit()
                 } else {
-                    Image(systemName: "dog.fill").font(.system(size: side * 0.46))
+                    Image(systemName: "lock.shield.fill").font(.system(size: side * 0.56))
                 }
             }
             .foregroundStyle(.white)

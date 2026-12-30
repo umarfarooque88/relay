@@ -13,7 +13,10 @@ enum Setup {
         } else if DockSlot.missingSpaces > 0 {
             offerMissingSpaces()
         }
-        if !DockLocator.isTrusted { offerAccess() }
+        if !DockLocator.isTrusted {
+            DockLocator.forgetStaleTrust()
+            offerAccess()
+        }
     }
 
     private static func offerSlot() {
@@ -72,7 +75,8 @@ enum Setup {
             macOS only tells an app where things are in the Dock if the app has Accessibility \
             access. Relay uses it for that, and Watchdog uses it to watch the keyboard and mouse while it \
             is armed. In System Settings, under \
-            Privacy & Security › Accessibility, turn on Relay.
+            Privacy & Security › Accessibility, turn on Relay. After an update, macOS needs \
+            it turned on again: the old switch only counted for the old version.
             """
         alert.addButton(withTitle: "Open Settings")
         alert.addButton(withTitle: "Later")
@@ -90,16 +94,26 @@ enum Setup {
     }
 
     /// Asks before taking Relay out of the Dock. Returns whether the user agreed.
-    static func confirmRemoval() -> Bool {
+    enum Removal { case remove, quit, cancel }
+
+    /// Taking the spaces out restarts the Dock, and putting them back next time restarts it
+    /// again, so quitting and keeping them is offered first.
+    static func confirmRemoval() -> Removal {
         let alert = NSAlert()
         alert.messageText = "Remove Relay from the Dock?"
         alert.informativeText = """
-            The spaces Relay uses are taken out of the Dock, which restarts it once, \
-            and Relay quits. It will no longer open at login.
+            To close Relay for now, choose Just Quit: its spaces stay in the Dock and nothing \
+            restarts, now or when you open it again. Remove and Quit takes the spaces out, which \
+            restarts the Dock, and Relay no longer opens at login.
             """
+        alert.addButton(withTitle: "Just Quit")
         alert.addButton(withTitle: "Remove and Quit")
         alert.addButton(withTitle: "Cancel")
-        return present(alert) == .alertFirstButtonReturn
+        switch present(alert) {
+        case .alertFirstButtonReturn: return .quit
+        case .alertSecondButtonReturn: return .remove
+        default: return .cancel
+        }
     }
 
     /// Relay is never the active app, so an alert has to be brought forward explicitly.
