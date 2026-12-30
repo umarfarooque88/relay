@@ -12,10 +12,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let checks =
         CommandLine.arguments.contains("--demo-checks")
         ? ChecksModel(sample: ChecksSamples.pullRequests()) : ChecksModel()
+    private let watchdog = WatchdogModel()
     private let locator = DockLocator()
     private var detailPanel: DetailPanelController?
     private var clockPanel: ClockPanelController?
     private var checksPanel: ChecksPanelController?
+    private var watchdogPanel: WatchdogPanelController?
     private var bar: BarOverlayController?
     private var trackingTimer: Timer?
 
@@ -26,11 +28,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         detailPanel = DetailPanelController(model: model)
         clockPanel = ClockPanelController(model: clock)
         checksPanel = ChecksPanelController(model: checks)
+        watchdogPanel = WatchdogPanelController(model: watchdog)
 
-        let bar = BarOverlayController(model: model, clock: clock, checks: checks)
+        let bar = BarOverlayController(model: model, clock: clock, checks: checks, watchdog: watchdog)
         bar.onClick = { [weak self] in self?.toggleDetails() }
         bar.onClockClick = { [weak self] in self?.toggleClockSettings() }
         bar.onChecksClick = { [weak self] in self?.toggleChecks() }
+        bar.onWatchdogClick = { [weak self] in self?.toggleWatchdog() }
         bar.menuProvider = { [weak self] in self?.makeMenu() }
         // The first click of a double-click opens the piece's panel; it has no business
         // staying open over a piece that has just moved.
@@ -38,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.detailPanel?.hide()
             self?.clockPanel?.hide()
             self?.checksPanel?.hide()
+            self?.watchdogPanel?.hide()
         }
         self.bar = bar
         // `Relay --toggle-widget <piece>` asks the Relay that is running to do this.
@@ -77,19 +82,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func toggleDetails() {
         clockPanel?.hide()
         checksPanel?.hide()
+        watchdogPanel?.hide()
         detailPanel?.toggle(above: bar?.barFrame)
     }
 
     @objc private func toggleClockSettings() {
         detailPanel?.hide()
         checksPanel?.hide()
+        watchdogPanel?.hide()
         clockPanel?.toggle(above: bar?.clockFrame ?? bar?.barFrame)
     }
 
     @objc private func toggleChecks() {
         detailPanel?.hide()
         clockPanel?.hide()
+        watchdogPanel?.hide()
         checksPanel?.toggle(above: bar?.checksFrame ?? bar?.barFrame)
+    }
+
+    @objc private func toggleWatchdog() {
+        detailPanel?.hide()
+        clockPanel?.hide()
+        checksPanel?.hide()
+        watchdogPanel?.toggle(above: bar?.watchdogFrame ?? bar?.barFrame)
+    }
+
+    /// Straight from the menu; with no combo yet, the panel opens to say so.
+    @objc private func armWatchdog() {
+        watchdog.arm()
+        if watchdog.problem != nil { toggleWatchdog() }
     }
 
     // Moving Relay means reordering the Dock's settings and restarting the Dock, the only
@@ -146,6 +167,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(
             withTitle: "Clock Face and Time Zone…", action: #selector(toggleClockSettings), keyEquivalent: "")
         menu.addItem(withTitle: "Pull Request Checks…", action: #selector(toggleChecks), keyEquivalent: "")
+        menu.addItem(withTitle: "Watchdog…", action: #selector(toggleWatchdog), keyEquivalent: "")
+        menu.addItem(withTitle: "Arm Watchdog", action: #selector(armWatchdog), keyEquivalent: "")
 
         // Setup steps appear only while they are still needed.
         let needsAccess = !DockLocator.isTrusted
@@ -263,6 +286,11 @@ if let flag = arguments.firstIndex(of: "--render-checks"), arguments.indices.con
 // `--render-checks-panel <png>` draws the checks panel, from sample data.
 if let flag = arguments.firstIndex(of: "--render-checks-panel"), arguments.indices.contains(flag + 1) {
     exit(ChecksPanelPreview.write(to: arguments[flag + 1]) ? 0 : 1)
+}
+
+// `--render-watchdog <png>` draws Watchdog's panel, tile and cover, arming nothing.
+if let flag = arguments.firstIndex(of: "--render-watchdog"), arguments.indices.contains(flag + 1) {
+    exit(WatchdogPreview.write(to: arguments[flag + 1]) ? 0 : 1)
 }
 
 // `--checks-status` prints the open pull requests and their checks, as the Dock tile sees them.

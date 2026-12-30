@@ -2,13 +2,15 @@ import AppKit
 import ApplicationServices
 
 /// Relay's place in the Dock is a row of blank spacer tiles: three under the memory bar, a
-/// fourth under the clock and three more under the checks. Spacers are the only Dock items
+/// fourth under the clock, three more under the checks and an eighth under Watchdog. Spacers are the only Dock items
 /// with no running-app dot and no hover name, so they hold the space while Relay's own window is laid over them.
 enum DockSlot {
     /// How many spacers the memory bar covers.
     static let barSpacers = 3
-    /// The whole slot: the bar's spacers, one for the clock and three for the checks.
-    static let spacerCount = 7
+    /// How many spacers the checks cover, after the clock's one.
+    static let checksSpacers = 3
+    /// The whole slot: the bar's spacers, one for the clock, the checks' and one for Watchdog.
+    static let spacerCount = 8
 
     private static var domain: CFString { "com.apple.dock" as CFString }
     private static let sections = ["persistent-apps", "persistent-others"]
@@ -16,8 +18,8 @@ enum DockSlot {
     /// Whether the Dock's settings contain a slot, whole or not.
     static var isInstalled: Bool { installedSpacers >= barSpacers }
 
-    /// How many spaces the slot is short of. A slot made before Relay had a clock lacks
-    /// four, and one made before it had checks lacks three.
+    /// How many spaces the slot is short of: five for a slot made before Relay had a clock,
+    /// four before it had checks, one before it had Watchdog.
     static var missingSpaces: Int { isInstalled ? max(0, spacerCount - installedSpacers) : 0 }
 
     private static var installedSpacers: Int {
@@ -34,7 +36,7 @@ enum DockSlot {
     }
 
     /// The slot in a row of Dock items, given which of them are spacers: the first run of
-    /// at least three in a row, and no more than seven of it.
+    /// at least three in a row, and no more than eight of it.
     static func slot(among isSpacer: [Bool]) -> Range<Int>? {
         var start: Int?
         for index in 0...isSpacer.count {
@@ -116,7 +118,7 @@ enum DockSlot {
 final class DockLocator {
     enum Slot {
         /// The spacers' frames, left to right, in Cocoa screen coordinates: three for the
-        /// bar, then one for the clock and three for the checks if the slot has them.
+        /// bar, then one for the clock, three for the checks and one for Watchdog if the slot has them.
         case found([NSRect])
         /// No slot in the Dock, or the Dock cannot be read.
         case missing
