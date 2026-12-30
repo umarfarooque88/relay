@@ -79,7 +79,7 @@ For when you have to leave the Mac open. Arm Watchdog and walk away: from then o
 - **Click its tile** (the shield, at the end of Relay's slot) for the panel; **Arm Watchdog** there or in the right-click menu. The tile counts down while arming, turns green when armed and red when ringing.
 - **Unlock combo**: click **Record** and press the keys, which must include ⌃, ⌥ or ⌘. Watchdog cannot be armed until you have one, and there is no default. Typing it while armed turns Watchdog off without a sound; while ringing, it is the only thing that stops the alarm.
 - **Alarm**: Buzzer, Siren, Klaxon or Alarm Bell, made in code, or any sound file of your own. ▶ plays two seconds of it at your normal volume.
-- **Loud**: it plays through the Mac's built-in speakers whatever else is plugged in, at full volume and unmuted, and puts their volume back afterwards.
+- **Loud**: it plays through the Mac's built-in speakers whatever else is plugged in, unmuted and at the **Alarm volume** you set in the panel (100% unless you choose less), and puts their volume back afterwards.
 - **Wait before arming**: 0, 5, 10 or 30 seconds to step away.
 - **Locked while armed**: every key, click and gesture is kept from the rest of the Mac, the volume keys included, and the Mac is kept from sleeping. Touching the modifier keys alone does not count, so the combo can always be typed.
 - **Limits**: it is a deterrent, not a lock. Holding the power button still turns the Mac off, and closing a laptop's lid still puts it to sleep. Watchdog will not arm while a password field has the keyboard, since macOS then hides keystrokes from every app and the combo could not be read.

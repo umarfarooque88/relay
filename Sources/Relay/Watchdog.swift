@@ -318,6 +318,7 @@ final class Alarm {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
     private var speakers: AudioObjectID?
+    private var volume = 1.0
 
     init() {
         engine.attach(player)
@@ -325,6 +326,7 @@ final class Alarm {
 
     func start(_ settings: WatchdogSettings, loud: Bool) {
         stop()
+        volume = settings.volume
         let buffer = Self.buffer(for: settings)
         speakers = loud ? Speakers.builtIn : nil
         if let device = speakers ?? Speakers.defaultOutput {
@@ -337,7 +339,7 @@ final class Alarm {
             {
                 UserDefaults.standard.set(data, forKey: Self.savedKey)
             }
-            Speakers.makeLoud(speakers)
+            Speakers.makeLoud(speakers, volume: volume)
         }
         engine.connect(player, to: engine.mainMixerNode, format: buffer.format)
         guard (try? engine.start()) != nil else { return }
@@ -346,7 +348,7 @@ final class Alarm {
     }
 
     func keepLoud() {
-        if let speakers { Speakers.makeLoud(speakers) }
+        if let speakers { Speakers.makeLoud(speakers, volume: volume) }
     }
 
     func stop() {
@@ -472,10 +474,10 @@ enum Speakers {
         for (channel, mute) in level.mutes { set(device, kAudioDevicePropertyMute, channel: channel, to: mute) }
     }
 
-    static func makeLoud(_ device: AudioObjectID) {
+    static func makeLoud(_ device: AudioObjectID, volume: Double) {
         let current = level(of: device)
         set(
-            Level(volumes: current.volumes.mapValues { _ in 1 }, mutes: current.mutes.mapValues { _ in 0 }),
+            Level(volumes: current.volumes.mapValues { _ in Float32(volume) }, mutes: current.mutes.mapValues { _ in 0 }),
             on: device)
     }
 
