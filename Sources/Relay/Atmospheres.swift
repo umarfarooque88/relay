@@ -24,11 +24,11 @@ enum Atmospheres {
     }
 
     /// The reading, top right, and what it is a reading of, top left.
-    private static func legend(_ c: MemoryCanvas, _ title: String = "Memory") {
+    private static func legend(_ c: MemoryCanvas) {
         let pen = c.pen
         let sign = pen.text("%", pen.rounded(10.5), NSColor(white: 1, alpha: 0.7), x: c.width - sides, y: 31, align: .right)
         pen.text(c.figure, pen.rounded(17, .bold), .white, x: c.width - sides - sign - 0.5, y: 31, align: .right, kern: -0.3)
-        pen.text(title, pen.system(10.5), NSColor(white: 1, alpha: 0.72), x: sides, y: 31)
+        pen.text(c.reading.title, pen.system(10.5), NSColor(white: 1, alpha: 0.72), x: sides, y: 31)
     }
 
     /// Everything beneath a line, as a closed shape down to the foot of the bar.
@@ -57,7 +57,7 @@ enum Atmospheres {
         let pen = c.pen
         pen.ground(rgb(0x0C1230), rgb(0x04050F))
         stars(pen)
-        let edge = c.line(c.lively(64), left: 0, right: c.width, low: 6, high: 30)
+        let edge = c.line(c.lively(64), left: 0, right: c.width, low: 6, high: 28.5)
         let colours = light(c.level, normal: [0x1DE9C3, 0x4F8CFF, 0x9B5CFF, 0xFF5FA8])
         pen.context.saveGState()
         pen.context.addPath(beneath(edge, pen))

@@ -235,7 +235,7 @@ enum Instruments {
             pen.text(figure, figureFont, share > 0.8 ? red : ink, x: local.x, y: local.y - 2.2, align: .center)
         }
         // What it measures, printed small beneath the arc as on any meter.
-        pen.text("memory pressure", pen.system(5.2, .medium), ink.withAlphaComponent(0.62), x: c.width / 2, y: 13.4, align: .center, kern: 0.2)
+        pen.text(c.reading.title == "CPU" ? "CPU usage" : "memory pressure", pen.system(5.2, .medium), ink.withAlphaComponent(0.62), x: c.width / 2, y: 13.4, align: .center, kern: 0.2)
         pen.text("%", pen.system(8.5, .bold), ink.withAlphaComponent(0.85), x: c.width / 2, y: 20.6, align: .center)
 
         // The needle, and the shadow it throws on the card a little way behind it.
@@ -292,17 +292,18 @@ enum Instruments {
     static func memoryDisplay(_ c: MemoryCanvas) {
         let pen = c.pen
         let (ink, ghost) = pen.display()
-        let figure = c.snapshot == nil ? "  " : String(repeating: " ", count: max(0, 2 - c.figure.count)) + c.figure
-        let used = pen.figures(figure, x: 11, y: 10.5, height: 26, on: ink, off: ghost)
+        let figure = c.reading.value == nil ? "  " : String(repeating: " ", count: max(0, 2 - c.figure.count)) + c.figure
+        // Three figures are drawn smaller, to take the room of two.
+        let used = pen.figures(figure, x: 11, y: 10.5, height: figure.count > 2 ? 16.7 : 26, on: ink, off: ghost)
         pen.text("%", pen.system(10, .heavy), ink, x: 11 + used + 3, y: 11)
 
         let left: CGFloat = 11 + used + 17
         let right = c.width - 11
         var x = left
-        for (word, level) in [("NORMAL", PressureLevel.normal), ("WARNING", .warning), ("CRITICAL", .critical)] {
-            x += pen.annunciator(word, isOn: c.snapshot != nil && c.level == level, ink: ink, x: x, y: 30.5) + 5
+        for (word, level) in zip(c.reading.words, [PressureLevel.normal, .warning, .critical]) {
+            x += pen.annunciator(word, isOn: c.reading.value != nil && c.level == level, ink: ink, x: x, y: 30.5) + 5
         }
-        pen.text("MEMORY PRESSURE", pen.system(5.4, .heavy), ink, x: left, y: 22.6, kern: 0.35)
+        pen.text(c.reading.caption.uppercased(), pen.system(5.4, .heavy), ink, x: left, y: 22.6, kern: 0.35)
         // The bar: twenty-four cells, of which as many are dark as the pressure is high.
         let cells = 24
         let gap: CGFloat = 0.9

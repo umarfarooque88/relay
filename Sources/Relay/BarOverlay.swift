@@ -4,10 +4,10 @@ import MemoryKit
 import SwiftUI
 import WatchdogKit
 
-/// Relay's place on screen: the wide memory bar and, beside it, the clock. Dock tiles are
+/// Relay's place on screen: the wide memory bar, its twin for the processor, and the clock. Dock tiles are
 /// square and cannot host system glass, so both live in one borderless window a level above
 /// the Dock, laid exactly over the slot of blank spacers: the bar across the first three,
-/// the clock on the fourth, with the Dock's own gap between icons left between them.
+/// its twin across the next three, then the clock, with the Dock's own gap between icons left between them.
 @MainActor
 final class BarOverlayController {
     /// How the Dock lays out a tile inside its item frame (measured at tile sizes 59 and 73):
@@ -25,6 +25,8 @@ final class BarOverlayController {
     /// Where the two pieces go, in screen coordinates.
     private struct Layout: Equatable {
         var bar: NSRect
+        /// Nil when the slot has no space for the processor.
+        var cpu: NSRect?
         /// Nil when the slot has no space for the clock.
         var clock: NSRect?
         /// Nil when the slot has no space for the checks.
@@ -32,13 +34,16 @@ final class BarOverlayController {
         /// Nil when the slot has no space for Watchdog.
         var watchdog: NSRect?
 
-        var frame: NSRect { [clock, checks, watchdog].compactMap { $0 }.reduce(bar) { $0.union($1) } }
+        var frame: NSRect { [cpu, clock, checks, watchdog].compactMap { $0 }.reduce(bar) { $0.union($1) } }
     }
 
     private let panel: NSPanel
     private let barSurface = SurfaceView(frame: .zero)
     private let glass = NSGlassEffectView()
     private let content = BarContentView()
+    private let cpuSurface = SurfaceView(frame: .zero)
+    private let cpuGlass = NSGlassEffectView()
+    private let cpuContent = BarContentView()
     private let clockSurface = SurfaceView(frame: .zero)
     private let clockGlass = NSGlassEffectView()
     private let clockView = ClockFaceView(frame: .zero)
@@ -51,8 +56,9 @@ final class BarOverlayController {
     private let clock: ClockModel
     private let checks: ChecksModel
 
-    /// A click on the memory bar, on the clock, and on the checks.
+    /// A click on the memory or processor bar, on the clock, and on the checks.
     var onClick: (() -> Void)?
+    var onCPUClick: (() -> Void)?
     var onClockClick: (() -> Void)?
     var onChecksClick: (() -> Void)?
     var onWatchdogClick: (() -> Void)?
@@ -69,6 +75,7 @@ final class BarOverlayController {
 
     /// Where each piece is on screen, while it is showing: in the Dock, or out as a widget.
     var barFrame: NSRect? { frame(of: .bar) }
+    var cpuFrame: NSRect? { frame(of: .cpu) }
     var clockFrame: NSRect? { frame(of: .clock) }
     var checksFrame: NSRect? { frame(of: .checks) }
     var watchdogFrame: NSRect? {
@@ -85,9 +92,9 @@ final class BarOverlayController {
 
     // MARK: Widgets
 
-    /// The three pieces, any of which can leave the Dock to stand on the screen.
+    /// The four pieces, any of which can leave the Dock to stand on the screen.
     enum Piece: String, CaseIterable {
-        case bar, clock, checks
+        case bar, cpu, clock, checks
     }
 
     /// The windows of the pieces that are out of the Dock.
@@ -98,6 +105,7 @@ final class BarOverlayController {
     private func surface(for piece: Piece) -> SurfaceView {
         switch piece {
         case .bar: barSurface
+        case .cpu: cpuSurface
         case .clock: clockSurface
         case .checks: checksSurface
         }
@@ -106,6 +114,7 @@ final class BarOverlayController {
     private func glass(for piece: Piece) -> NSGlassEffectView {
         switch piece {
         case .bar: glass
+        case .cpu: cpuGlass
         case .clock: clockGlass
         case .checks: checksGlass
         }
@@ -123,7 +132,7 @@ final class BarOverlayController {
         piece == .clock ? FaceCanvas.cornerRadiusRatio : 0.135
     }
 
-    /// Does what a double-click on the named piece does: "bar", "clock" or "checks". For
+    /// Does what a double-click on the named piece does: "bar", "cpu", "clock" or "checks". For
     /// `--toggle-widget`, which is how the journey out and back is recorded and timed.
     func toggleWidget(named name: String) {
         Piece(rawValue: name).map(toggleWidget)
@@ -376,6 +385,7 @@ final class BarOverlayController {
         surface.onClick = { [weak self] in
             switch piece {
             case .bar: self?.onClick?()
+            case .cpu: self?.onCPUClick?()
             case .clock: self?.onClockClick?()
             case .checks: self?.onChecksClick?()
             }
@@ -519,6 +529,10 @@ final class BarOverlayController {
             let hosting = NSHostingView(rootView: MemoryWidgetView(model: model))
             hosting.sizingOptions = []
             return hosting
+        case .cpu:
+            let hosting = NSHostingView(rootView: CPUWidgetView(model: model))
+            hosting.sizingOptions = []
+            return hosting
         case .checks:
             let hosting = NSHostingView(rootView: ChecksWidgetView(model: checks))
             hosting.sizingOptions = []
@@ -543,6 +557,7 @@ final class BarOverlayController {
             let place: NSRect? =
                 switch piece {
                 case .bar: settled?.bar
+                case .cpu: settled?.cpu
                 case .clock: settled?.clock
                 case .checks: settled?.checks
                 }
@@ -570,11 +585,14 @@ final class BarOverlayController {
     private func updateGlass() {
         updateGhosts()
         widgetGlass[.bar]?.isHidden = !model.style.isClear
+        widgetGlass[.cpu]?.isHidden = !model.style.isClear
         widgetGlass[.clock]?.isHidden = !clockView.face.isClear
         widgetGlass[.checks]?.isHidden = !checks.style.isClear
-        glass.isHidden = isOnDock || !model.style.isClear
-        content.isOnDock = isOnDock
-        content.needsDisplay = true
+        for (glass, content) in [(glass, content), (cpuGlass, cpuContent)] {
+            glass.isHidden = isOnDock || !model.style.isClear
+            content.isOnDock = isOnDock
+            content.needsDisplay = true
+        }
         clockGlass.isHidden = isOnDock || !clockView.face.isClear
         checksGlass.isHidden = isOnDock || !checks.style.isClear
         checksView.isOnDock = isOnDock
@@ -603,16 +621,18 @@ final class BarOverlayController {
         // the Dock's own Liquid Glass: a second glass layer stacked on it (regular or clear,
         // AppKit or SwiftUI - all were tried) renders as a flat grey slab.
         glass.style = .regular
+        cpuGlass.style = .regular
         clockGlass.style = .regular
         checksGlass.style = .regular
         // On the Dock or off it, there is always glass behind the clock.
         clockView.isOnGlass = true
 
         barSurface.onClick = { [weak self] in self?.onClick?() }
+        cpuSurface.onClick = { [weak self] in self?.onCPUClick?() }
         clockSurface.onClick = { [weak self] in self?.onClockClick?() }
         checksSurface.onClick = { [weak self] in self?.onChecksClick?() }
         let pieces: [(SurfaceView, NSGlassEffectView, NSView)] = [
-            (barSurface, glass, content), (clockSurface, clockGlass, clockView),
+            (barSurface, glass, content), (cpuSurface, cpuGlass, cpuContent), (clockSurface, clockGlass, clockView),
             (checksSurface, checksGlass, checksView),
         ]
         root = NSView(frame: panel.contentLayoutRect)
@@ -668,16 +688,18 @@ final class BarOverlayController {
         updateGlass()
     }
 
-    /// Hands the newest reading to the content view, which redraws itself.
+    /// Hands the newest readings to the two bars, which redraw themselves.
     private func refresh() {
-        content.snapshot = model.snapshot
-        content.history = model.history
+        content.reading = .memory(model.snapshot, model.history)
+        cpuContent.reading = .cpu(model.cpu, model.cpuHistory)
         if content.style.id != model.style.id {
             content.style = model.style
+            cpuContent.style = model.style
             // A style with a ground of its own wants no glass behind it.
             updateGlass()
         }
         content.needsDisplay = true
+        cpuContent.needsDisplay = true
     }
 
     /// Hands the time and the user's choices to the clock, which redraws itself if they show.
@@ -731,7 +753,7 @@ final class BarOverlayController {
             } else {
                 panel.setFrame(frame, display: true)
             }
-            let places: [(Piece, NSRect?)] = [(.bar, target.bar), (.clock, target.clock), (.checks, target.checks)]
+            let places: [(Piece, NSRect?)] = [(.bar, target.bar), (.cpu, target.cpu), (.clock, target.clock), (.checks, target.checks)]
             for (piece, place) in places {
                 let local = place?.offsetBy(dx: -frame.minX, dy: -frame.minY)
                 if let local { ghosts[piece]?.frame = local }
@@ -755,9 +777,9 @@ final class BarOverlayController {
         updateGlass()
     }
 
-    /// The bar across the first three spacers, the clock on the fourth and the checks across
-    /// the last three, each the same height as the icons beside it and on the same line, so
-    /// they read as two wide icons with an ordinary one between. Nil while the Dock is off
+    /// The memory bar across the first three spacers, the processor's across the next three,
+    /// then the clock on one and the checks across the last three, each the same height as
+    /// the icons beside it and on the same line, so they read as icons, three of them wide. Nil while the Dock is off
     /// screen (hidden).
     private static func slotLayout(covering spacers: [NSRect]) -> Layout? {
         guard spacers.count >= DockSlot.barSpacers, let first = spacers.first else { return nil }
@@ -771,13 +793,17 @@ final class BarOverlayController {
                 height: tile - 2 * inset)
         }
         // A slot made by an earlier Relay is shorter, and has no room for the later pieces.
-        let clock = DockSlot.barSpacers
-        let checksEnd = clock + DockSlot.checksSpacers
-        let watchdog = checksEnd + 1
+        // It is the processor that goes without, so that what was there stays where it was.
+        let hasCPU = spacers.count >= DockSlot.spacerCount
+        let clock = DockSlot.barSpacers * (hasCPU ? 2 : 1)
+        let checks = clock + 1..<clock + 1 + DockSlot.barSpacers
+        let watchdog = checks.upperBound
         let layout = Layout(
-            bar: piece(from: first, to: spacers[clock - 1]),
+            bar: piece(from: first, to: spacers[DockSlot.barSpacers - 1]),
+            cpu: hasCPU ? piece(from: spacers[DockSlot.barSpacers], to: spacers[clock - 1]) : nil,
             clock: spacers.count > clock ? piece(from: spacers[clock], to: spacers[clock]) : nil,
-            checks: spacers.count > checksEnd ? piece(from: spacers[clock + 1], to: spacers[checksEnd]) : nil,
+            checks: spacers.count >= checks.upperBound
+                ? piece(from: spacers[checks.lowerBound], to: spacers[checks.upperBound - 1]) : nil,
             watchdog: spacers.count > watchdog ? piece(from: spacers[watchdog], to: spacers[watchdog]) : nil)
         guard layout.bar.height >= 24, NSScreen.screens.contains(where: { $0.frame.contains(layout.frame) })
         else { return nil }
@@ -795,10 +821,11 @@ final class BarOverlayController {
         let clock = NSRect(
             x: checks.minX - looseGap - looseSize.height, y: checks.minY, width: looseSize.height,
             height: looseSize.height)
-        let bar = NSRect(
+        let cpu = NSRect(
             x: clock.minX - looseGap - looseSize.width, y: clock.minY, width: looseSize.width,
             height: looseSize.height)
-        return Layout(bar: bar, clock: clock, checks: checks, watchdog: watchdog)
+        let bar = cpu.offsetBy(dx: -looseGap - looseSize.width, dy: 0)
+        return Layout(bar: bar, cpu: cpu, clock: clock, checks: checks, watchdog: watchdog)
     }
 }
 
@@ -882,8 +909,8 @@ final class BarContentView: NSView {
     /// The bar's corners match the icons beside it.
     static let cornerRadiusRatio = FaceCanvas.cornerRadiusRatio
 
-    var snapshot: MemorySnapshot?
-    var history = PressureHistory(capacity: 2)
+    /// Which of the two this bar is, and what it reads now.
+    var reading = BarReading.memory(nil, PressureHistory(capacity: 2))
     /// The style it is drawn in. Relay's own is drawn here; the others draw themselves.
     var style = MemoryStyles.fallback
     /// True while the bar sits in its Dock slot, on the Dock's own glass.
@@ -910,8 +937,7 @@ final class BarContentView: NSView {
             context.saveGState()
             style.draw(
                 MemoryCanvas(
-                    context: context, rect: bounds, snapshot: snapshot, history: history, isDark: isDark,
-                    isOnDock: isOnDock, area: isWidget ? whole : nil))
+                    context: context, rect: bounds, reading: reading, isDark: isDark, isOnDock: isOnDock, area: isWidget ? whole : nil))
             context.restoreGState()
             return
         }
@@ -930,7 +956,7 @@ final class BarContentView: NSView {
         let graph = NSRect(
             x: bounds.minX + sides, y: bottom,
             width: bounds.width - 2 * sides, height: baseline - 3.5 * unit - bottom)
-        Sparkline.draw(history, in: context, rect: graph, unit: unit)
+        Sparkline.draw(reading.history, in: context, rect: graph, unit: unit)
     }
 
     /// On the Dock the bar has no fill of its own: the Dock's glass is the surface. Only the
@@ -964,19 +990,19 @@ final class BarContentView: NSView {
         context.restoreGState()
     }
 
-    /// "Memory Pressure" on the left, the percentage on the right, on one baseline.
+    /// "Memory Pressure" or "CPU Usage" on the left, the percentage on the right, on one baseline.
     private func drawReading(left: CGFloat, right: CGFloat, baseline: CGFloat, unit: CGFloat) {
         let captionFont = NSFont.systemFont(ofSize: 10.5 * unit, weight: .medium)
         let figureFont = Self.rounded(ofSize: 16 * unit)
         let signFont = Self.rounded(ofSize: 10.5 * unit)
 
         let figure = NSAttributedString(
-            string: snapshot.map { "\(Int(($0.pressure * 100).rounded()))" } ?? "–",
+            string: reading.value.map { "\(Int(($0 * 100).rounded()))" } ?? "–",
             attributes: [.font: figureFont, .foregroundColor: NSColor.labelColor, .kern: -0.2 * unit])
         let sign = NSAttributedString(
             string: "%", attributes: [.font: signFont, .foregroundColor: NSColor.secondaryLabelColor])
         let caption = NSAttributedString(
-            string: "Memory Pressure",
+            string: reading.caption,
             attributes: [.font: captionFont, .foregroundColor: NSColor.secondaryLabelColor])
 
         // Text is positioned by the bottom of its line box, which lies a descender below the baseline.
@@ -994,8 +1020,8 @@ final class BarContentView: NSView {
 
     override func accessibilityRole() -> NSAccessibility.Role? { .staticText }
     override func isAccessibilityElement() -> Bool { true }
-    override func accessibilityLabel() -> String? { "Memory pressure" }
+    override func accessibilityLabel() -> String? { reading.caption }
     override func accessibilityValue() -> Any? {
-        snapshot.map { "\(Int(($0.pressure * 100).rounded())) percent" } ?? "unavailable"
+        reading.value.map { "\(Int(($0 * 100).rounded())) percent" } ?? "unavailable"
     }
 }

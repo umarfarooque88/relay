@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// Renders every widget in every style to one image (`Relay --render-widgets <png>`): the
-/// memory widget in each of its styles, then the checks widget in each of its. Nothing is
+/// memory widget in each of its styles, the processor widget in the same, then the checks widget in each of its. Nothing is
 /// put on screen, so it works with the display asleep, and GitHub is not asked: the checks
 /// are the sample ones. `--light` shows them in light appearance.
 @MainActor
@@ -30,6 +30,9 @@ enum WidgetSheet {
                 ForEach(MemoryStyles.all) { tile(MemoryWidgetView(model: memory, wearing: $0)) }
             }
             LazyVGrid(columns: grid, alignment: .leading, spacing: gap) {
+                ForEach(MemoryStyles.all) { tile(CPUWidgetView(model: memory, wearing: $0)) }
+            }
+            LazyVGrid(columns: grid, alignment: .leading, spacing: gap) {
                 ForEach(ChecksStyles.all) { tile(ChecksWidgetView(model: checks, wearing: $0)) }
             }
         }
@@ -39,7 +42,7 @@ enum WidgetSheet {
 
         // The bars are AppKit views, which only draw inside a window.
         _ = NSApplication.shared
-        let rows = CGFloat((MemoryStyles.all.count + columns - 1) / columns + (ChecksStyles.all.count + columns - 1) / columns)
+        let rows = CGFloat(2 * ((MemoryStyles.all.count + columns - 1) / columns) + (ChecksStyles.all.count + columns - 1) / columns)
         let size = NSSize(width: CGFloat(columns) * (side + gap) + gap, height: rows * (side + gap) + gap)
         let hosting = NSHostingView(rootView: content)
         hosting.frame = NSRect(origin: .zero, size: size)

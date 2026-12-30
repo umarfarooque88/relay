@@ -21,11 +21,21 @@ enum Preview {
         // The widest values the legend has to fit.
         if CommandLine.arguments.contains("--high") { snapshot.wired = 24_620_000_000 }
 
+        // A sample processor history.
+        var cpuHistory = PressureHistory(capacity: MemoryModel.historyLength)
+        var cpu = CPUSnapshot(user: 0, system: 0, load: 4.2, cores: 10)
+        for index in 0..<MemoryModel.historyLength {
+            let t = Double(index)
+            let use = 0.36 + 0.16 * sin(t / 9) + 0.10 * sin(t / 2.7)
+            (cpu.user, cpu.system) = (use * 0.75, use * 0.25)
+            cpuHistory.append(.init(value: cpu.usage, level: cpu.level))
+        }
+
         // `--light` shows both in light appearance.
         let isLight = CommandLine.arguments.contains("--light")
         let scale: CGFloat = 2
         let barSize = NSSize(width: 196, height: 54)
-        let panelContent = PanelView(snapshot: snapshot, history: history)
+        let panelContent = PanelView(snapshot: snapshot, history: history, cpu: cpu, cpuHistory: cpuHistory)
             .background(Color(white: isLight ? 0.93 : 0.2), in: .rect(cornerRadius: 26))
             .environment(\.colorScheme, isLight ? .light : .dark)
         let renderer = ImageRenderer(content: panelContent)
@@ -56,8 +66,7 @@ enum Preview {
 
         // The bar draws straight into the picture, as it would into its own layer.
         let bar = BarContentView(frame: NSRect(origin: .zero, size: barSize))
-        bar.snapshot = snapshot
-        bar.history = history
+        bar.reading = .memory(snapshot, history)
         bar.isOnDock = true
         context.cgContext.translateBy(x: (canvas.width - barSize.width) / 2, y: margin)
         NSAppearance(named: isLight ? .aqua : .darkAqua)?.performAsCurrentDrawingAppearance {

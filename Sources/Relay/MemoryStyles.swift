@@ -1,7 +1,34 @@
 import AppKit
 import MemoryKit
 
-/// One way of drawing the memory bar, as a watch face is one way of drawing the clock.
+/// What one of the two bars shows: memory pressure, or processor use. Both are drawn by
+/// the same styles, so the two tiles always match.
+struct BarReading {
+    /// "Memory" or "CPU", for a style with little room.
+    var title: String
+    /// "Memory Pressure" or "CPU Usage".
+    var caption: String
+    /// From 0 to 1; nil before the first reading.
+    var value: Double?
+    var level: PressureLevel
+    /// The words for its three levels, in capitals, for a display that has a place for each.
+    var words: [String]
+    var history: PressureHistory
+
+    static func memory(_ snapshot: MemorySnapshot?, _ history: PressureHistory) -> BarReading {
+        BarReading(
+            title: "Memory", caption: "Memory Pressure", value: snapshot?.pressure, level: snapshot?.level ?? .normal,
+            words: ["NORMAL", "WARNING", "CRITICAL"], history: history)
+    }
+
+    static func cpu(_ snapshot: CPUSnapshot?, _ history: PressureHistory) -> BarReading {
+        BarReading(
+            title: "CPU", caption: "CPU Usage", value: snapshot?.usage, level: snapshot?.level ?? .normal,
+            words: ["NORMAL", "BUSY", "MAXED OUT"], history: history)
+    }
+}
+
+/// One way of drawing the memory and processor bars, as a watch face is one way of drawing the clock.
 struct MemoryStyle: Identifiable, Sendable {
     let id: String
     let name: String
@@ -15,40 +42,35 @@ struct MemoryStyle: Identifiable, Sendable {
     var groundIsDark: Bool?
 }
 
-/// The drawing surface handed to a memory style: the reading, its history, and a pen.
+/// The drawing surface handed to a memory style: the reading, memory's or the processor's, and a pen.
 struct MemoryCanvas {
     /// The checks bar's canvas, for its pen: the same bar 48 units tall, the same type,
     /// shapes and colours. What it knows of checks is not used here.
     let pen: ChecksCanvas
-    let snapshot: MemorySnapshot?
-    let history: PressureHistory
+    let reading: BarReading
 
     init(
-        context: CGContext, rect: CGRect, snapshot: MemorySnapshot?, history: PressureHistory, isDark: Bool,
-        isOnDock: Bool, area: CGRect? = nil
+        context: CGContext, rect: CGRect, reading: BarReading, isDark: Bool, isOnDock: Bool, area: CGRect? = nil
     ) {
         pen = ChecksCanvas(
             context: context, rect: rect, content: ChecksBarContent(note: "", symbol: ""), isDark: isDark,
             isOnDock: isOnDock, area: area)
-        self.snapshot = snapshot
-        self.history = history
+        self.reading = reading
     }
 
     var width: CGFloat { pen.width }
     /// From 0 to 1.
-    var pressure: Double { min(max(snapshot?.pressure ?? 0, 0), 1) }
+    var pressure: Double { min(max(reading.value ?? 0, 0), 1) }
     /// "28", or a dash before the first reading.
-    var figure: String { snapshot.map { "\(Int(($0.pressure * 100).rounded()))" } ?? "–" }
-    var level: PressureLevel { snapshot?.level ?? .normal }
+    var figure: String { reading.value.map { "\(Int(($0 * 100).rounded()))" } ?? "–" }
+    var level: PressureLevel { reading.level }
     /// Green, amber or red, as the pressure is normal, a warning or critical.
     var tint: NSColor { level.nsColor }
-    /// "24.70 GB"
-    var used: String { snapshot.map { MemoryFormat.string($0.used) } ?? "" }
 
     /// The last `count` readings, oldest first, each from 0 to 1. With fewer than that
     /// on record, the earliest stands in for what came before it.
     func samples(_ count: Int) -> [Double] {
-        let values = history.points.map { min(max($0.value, 0), 1) }
+        let values = reading.history.points.map { min(max($0.value, 0), 1) }
         guard let first = values.first else { return Array(repeating: pressure, count: count) }
         return Array(repeating: first, count: max(0, count - values.count)) + values.suffix(count)
     }

@@ -13,6 +13,10 @@ final class MemoryModel {
     private(set) var snapshot: MemorySnapshot?
     private(set) var history = PressureHistory(capacity: MemoryModel.historyLength)
 
+    /// Processor use, on the same cadence and drawn on the same scale.
+    private(set) var cpu: CPUSnapshot?
+    private(set) var cpuHistory = PressureHistory(capacity: MemoryModel.historyLength)
+
     /// Which of the styles the bar in the Dock is drawn in. Saved as soon as it changes.
     var styleID = UserDefaults.standard.string(forKey: "memory.style") ?? MemoryStyles.fallback.id {
         didSet {
@@ -27,6 +31,7 @@ final class MemoryModel {
     /// Called after every new reading, for views that are not SwiftUI.
     @ObservationIgnored var onChange: (() -> Void)?
     @ObservationIgnored private let sampler = MemorySampler()
+    @ObservationIgnored private var cpuSampler = CPUSampler()
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var pressureEvents: DispatchSourceMemoryPressure?
 
@@ -55,6 +60,11 @@ final class MemoryModel {
         let reading = sampler.sample()
         snapshot = reading
         defer { onChange?() }
+        // A memory event between ticks says nothing new about the processor.
+        if advancingGraph, let reading = cpuSampler.sample() {
+            cpu = reading
+            cpuHistory.append(.init(value: reading.usage, level: reading.level))
+        }
         guard let reading else { return }
         let point = PressureHistory.Point(value: reading.pressure, level: reading.level)
         if advancingGraph {
