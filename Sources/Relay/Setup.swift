@@ -20,8 +20,9 @@ enum Setup {
         let alert = NSAlert()
         alert.messageText = "Give Relay a place in the Dock"
         alert.informativeText = """
-            Relay sits inside the Dock, on seven blank spaces at its right-hand end: three \
-            for the memory bar, one for the clock and three for your pull request checks. \
+            Relay sits inside the Dock, on eight blank spaces at its right-hand end: three \
+            for the memory bar, one for the clock, three for your pull request checks and one \
+            for Watchdog, which guards the Mac while you are away. \
             Adding them restarts the Dock once, which takes a couple of seconds. \
             You can take Relay out again at any time from its right-click menu.
             """
@@ -34,18 +35,27 @@ enum Setup {
 
     /// What a slot made by an earlier Relay is missing, for the menu item and the alert.
     static var missingPieces: String {
-        DockSlot.missingSpaces > 3 ? "Clock and Checks" : "Checks"
+        switch DockSlot.missingSpaces {
+        case 5...: "Clock, Checks and Watchdog"
+        case 2...: "Checks and Watchdog"
+        default: "Watchdog"
+        }
     }
 
-    /// For a slot made before Relay had a clock, or before it had checks.
+    /// For a slot made before Relay had a clock, checks or Watchdog.
     private static func offerMissingSpaces() {
         let missing = DockSlot.missingSpaces
-        let both = missing > 3
+        let pieces =
+            switch missing {
+            case 5...: "a clock, the checks running on your pull requests and Watchdog"
+            case 2...: "the checks running on your pull requests and Watchdog"
+            default: "Watchdog"
+            }
         let alert = NSAlert()
-        alert.messageText = both ? "Make room for the clock and the checks" : "Make room for the checks"
+        alert.messageText = "Make room for \(missingPieces)"
         alert.informativeText = """
-            Relay now shows \(both ? "a clock and " : "")the checks running on your pull requests, beside \
-            the memory bar on \(missing) more blank space\(missing == 1 ? "" : "s") in the Dock. \
+            Relay now shows \(pieces), beside the memory bar on \(missing) more blank \
+            space\(missing == 1 ? "" : "s") in the Dock. Watchdog guards the Mac while you are away. \
             Adding them restarts the Dock once, which takes a couple of seconds.
             """
         alert.addButton(withTitle: "Add \(missingPieces) to Dock")
@@ -60,7 +70,8 @@ enum Setup {
         alert.messageText = "Let Relay find its place"
         alert.informativeText = """
             macOS only tells an app where things are in the Dock if the app has Accessibility \
-            access. Relay uses it for that and nothing else. In System Settings, under \
+            access. Relay uses it for that, and Watchdog uses it to watch the keyboard and mouse while it \
+            is armed. In System Settings, under \
             Privacy & Security › Accessibility, turn on Relay.
             """
         alert.addButton(withTitle: "Open Settings")

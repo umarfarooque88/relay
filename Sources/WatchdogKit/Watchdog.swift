@@ -1,0 +1,119 @@
+import Foundation
+
+/// The keys that turn Watchdog off: one key and the modifiers held with it, as macOS
+/// reports them. The bits are the same in `NSEvent.ModifierFlags` and `CGEventFlags`.
+public struct KeyCombo: Codable, Equatable, Sendable {
+    public static let shift: UInt = 1 << 17
+    public static let control: UInt = 1 << 18
+    public static let option: UInt = 1 << 19
+    public static let command: UInt = 1 << 20
+    static let mask = shift | control | option | command
+
+    public var keyCode: UInt16
+    public var modifiers: UInt
+    /// "⌃⌥⌘D", for showing.
+    public var display: String
+
+    public init(keyCode: UInt16, modifiers: UInt, display: String) {
+        self.keyCode = keyCode
+        self.modifiers = modifiers & Self.mask
+        self.display = display
+    }
+
+    /// At least one of ⌃ ⌥ ⌘, so that ordinary typing can never be the combo.
+    public var isUsable: Bool { modifiers & (Self.control | Self.option | Self.command) != 0 }
+
+    public func matches(keyCode: UInt16, flags: UInt) -> Bool {
+        keyCode == self.keyCode && flags & Self.mask == modifiers
+    }
+}
+
+/// What the user chooses about Watchdog.
+public struct WatchdogSettings: Codable, Equatable, Sendable {
+    public enum Sound: String, Codable, CaseIterable, Sendable {
+        case buzzer, siren, klaxon, bell, file
+    }
+
+    public var combo: KeyCombo?
+    public var sound: Sound = .buzzer
+    /// The user's own sound, when `sound` is `.file`.
+    public var filePath: String?
+    /// Seconds between arming and watching, to step away from the Mac.
+    public var grace: Int = 5
+
+    public init() {}
+}
+
+public enum WatchdogState: Equatable, Sendable {
+    case off
+    /// Counting down to `armed`; the Mac can still be used.
+    case arming(until: Date)
+    /// Watching, silently. All input is held back from the rest of the Mac.
+    case armed
+    /// Someone touched it. Only the combo stops it.
+    case ringing
+}
+
+/// One input event, as far as Watchdog cares.
+public enum WatchdogInput: Sendable {
+    case keyDown(code: UInt16, flags: UInt)
+    /// The pointer moved this far, in points.
+    case move(Double)
+    /// A click, a scroll, a gesture, a media key.
+    case press
+    /// Key-ups and modifier keys on their own: held back, but nobody is caught by them,
+    /// since every combo starts with pressing its modifiers.
+    case quiet
+}
+
+public struct Watchdog: Sendable {
+    /// ponytail: a fixed travel threshold so a bumped desk does not set it off; make it a
+    /// setting if real mice prove twitchier than this.
+    public static let moveThreshold = 12.0
+
+    public private(set) var state: WatchdogState = .off
+    private var moved = 0.0
+    private var lastMove = Date.distantPast
+
+    public init() {}
+
+    public mutating func arm(now: Date, grace: TimeInterval) {
+        state = grace > 0 ? .arming(until: now + grace) : .armed
+        moved = 0
+    }
+
+    public mutating func disarm() { state = .off }
+
+    /// Moves on from arming to armed once the grace period is over.
+    public mutating func tick(now: Date) {
+        if case .arming(let until) = state, now >= until {
+            state = .armed
+            moved = 0
+        }
+    }
+
+    /// Takes in one event and returns whether it should be kept from the rest of the Mac.
+    public mutating func handle(_ input: WatchdogInput, combo: KeyCombo?, now: Date) -> Bool {
+        tick(now: now)
+        if state != .off, case .keyDown(let code, let flags) = input, combo?.matches(keyCode: code, flags: flags) == true {
+            state = .off
+            return true
+        }
+        switch state {
+        case .off, .arming: return false
+        case .ringing: return true
+        case .armed:
+            switch input {
+            case .quiet: break
+            case .move(let distance):
+                // Only movement in one go counts: sensor jitter spread over hours never adds up.
+                if now.timeIntervalSince(lastMove) > 1 { moved = 0 }
+                lastMove = now
+                moved += distance
+                if moved >= Self.moveThreshold { state = .ringing }
+            case .keyDown, .press: state = .ringing
+            }
+            return true
+        }
+    }
+}

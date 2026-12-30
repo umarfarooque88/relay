@@ -2,6 +2,7 @@ import AppKit
 import ClockKit
 import MemoryKit
 import SwiftUI
+import WatchdogKit
 
 /// Relay's place on screen: the wide memory bar and, beside it, the clock. Dock tiles are
 /// square and cannot host system glass, so both live in one borderless window a level above
@@ -28,8 +29,10 @@ final class BarOverlayController {
         var clock: NSRect?
         /// Nil when the slot has no space for the checks.
         var checks: NSRect?
+        /// Nil when the slot has no space for Watchdog.
+        var watchdog: NSRect?
 
-        var frame: NSRect { [clock, checks].compactMap { $0 }.reduce(bar) { $0.union($1) } }
+        var frame: NSRect { [clock, checks, watchdog].compactMap { $0 }.reduce(bar) { $0.union($1) } }
     }
 
     private let panel: NSPanel
@@ -42,6 +45,8 @@ final class BarOverlayController {
     private let checksSurface = SurfaceView(frame: .zero)
     private let checksGlass = NSGlassEffectView()
     private let checksView = ChecksBarView(frame: .zero)
+    /// Watchdog's tile only ever sits in the Dock (or the corner); it is not a widget.
+    private let watchdogSurface = SurfaceView(frame: .zero)
     private let model: MemoryModel
     private let clock: ClockModel
     private let checks: ChecksModel
@@ -50,6 +55,7 @@ final class BarOverlayController {
     var onClick: (() -> Void)?
     var onClockClick: (() -> Void)?
     var onChecksClick: (() -> Void)?
+    var onWatchdogClick: (() -> Void)?
     var menuProvider: (() -> NSMenu?)?
 
     /// Where the pieces are while they are on screen.
@@ -65,6 +71,10 @@ final class BarOverlayController {
     var barFrame: NSRect? { frame(of: .bar) }
     var clockFrame: NSRect? { frame(of: .clock) }
     var checksFrame: NSRect? { frame(of: .checks) }
+    var watchdogFrame: NSRect? {
+        guard !watchdogSurface.isHidden, let window = watchdogSurface.window, window.isVisible else { return nil }
+        return window.convertToScreen(watchdogSurface.convert(watchdogSurface.bounds, to: nil))
+    }
 
     private func frame(of piece: Piece) -> NSRect? {
         if let widget = widgets[piece] { return widget.isVisible ? widget.frame : nil }
@@ -570,7 +580,7 @@ final class BarOverlayController {
         checksView.isOnDock = isOnDock
     }
 
-    init(model: MemoryModel, clock: ClockModel, checks: ChecksModel) {
+    init(model: MemoryModel, clock: ClockModel, checks: ChecksModel, watchdog: WatchdogModel) {
         self.model = model
         self.clock = clock
         self.checks = checks
@@ -629,6 +639,18 @@ final class BarOverlayController {
             }
             root.addSubview(surface)
         }
+        watchdogSurface.onClick = { [weak self] in self?.onWatchdogClick?() }
+        watchdogSurface.menuProvider = { [weak self] in self?.menuProvider?() }
+        let watchdogTile = NSHostingView(rootView: WatchdogTile(model: watchdog))
+        watchdogTile.sizingOptions = []
+        watchdogTile.frame = watchdogSurface.bounds
+        watchdogTile.autoresizingMask = [.width, .height]
+        watchdogSurface.onPressChange = { [weak watchdogTile] isPressed in
+            watchdogTile?.animator().alphaValue = isPressed ? 0.6 : 1
+        }
+        watchdogSurface.addSubview(watchdogTile)
+        watchdogSurface.isHidden = true
+        root.addSubview(watchdogSurface)
         panel.contentView = root
 
         refresh()
@@ -718,6 +740,8 @@ final class BarOverlayController {
                 surface.isHidden = place == nil
                 if let local { surface.frame = local }
             }
+            watchdogSurface.isHidden = target.watchdog == nil
+            if let place = target.watchdog { watchdogSurface.frame = place.offsetBy(dx: -frame.minX, dy: -frame.minY) }
             settled = target
             updateGhosts()
         }
@@ -748,11 +772,13 @@ final class BarOverlayController {
         }
         // A slot made by an earlier Relay is shorter, and has no room for the later pieces.
         let clock = DockSlot.barSpacers
+        let checksEnd = clock + DockSlot.checksSpacers
+        let watchdog = checksEnd + 1
         let layout = Layout(
             bar: piece(from: first, to: spacers[clock - 1]),
             clock: spacers.count > clock ? piece(from: spacers[clock], to: spacers[clock]) : nil,
-            checks: spacers.count >= DockSlot.spacerCount
-                ? piece(from: spacers[clock + 1], to: spacers[DockSlot.spacerCount - 1]) : nil)
+            checks: spacers.count > checksEnd ? piece(from: spacers[clock + 1], to: spacers[checksEnd]) : nil,
+            watchdog: spacers.count > watchdog ? piece(from: spacers[watchdog], to: spacers[watchdog]) : nil)
         guard layout.bar.height >= 24, NSScreen.screens.contains(where: { $0.frame.contains(layout.frame) })
         else { return nil }
         return layout
@@ -760,8 +786,11 @@ final class BarOverlayController {
 
     private static func looseLayout() -> Layout? {
         guard let screen = NSScreen.screens.first else { return nil }
+        let watchdog = NSRect(
+            x: screen.frame.maxX - looseMargin - looseSize.height, y: screen.frame.minY + looseMargin,
+            width: looseSize.height, height: looseSize.height)
         let checks = NSRect(
-            x: screen.frame.maxX - looseMargin - looseSize.width, y: screen.frame.minY + looseMargin,
+            x: watchdog.minX - looseGap - looseSize.width, y: watchdog.minY,
             width: looseSize.width, height: looseSize.height)
         let clock = NSRect(
             x: checks.minX - looseGap - looseSize.height, y: checks.minY, width: looseSize.height,
@@ -769,7 +798,7 @@ final class BarOverlayController {
         let bar = NSRect(
             x: clock.minX - looseGap - looseSize.width, y: clock.minY, width: looseSize.width,
             height: looseSize.height)
-        return Layout(bar: bar, clock: clock, checks: checks)
+        return Layout(bar: bar, clock: clock, checks: checks, watchdog: watchdog)
     }
 }
 

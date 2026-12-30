@@ -24,7 +24,7 @@ Relay puts a Liquid Glass bar in your Dock that shows memory pressure as a numbe
   <img src="docs/screenshots/preview-light.png" width="400" alt="Relay readout and Dock bar, light appearance">
 </p>
 
-- **The bar** sits on three blank spacer tiles at the right-hand end of the Dock, with the clock on a fourth and the checks bar on three more. They follow the Dock as apps open and quit. To move them, drag the icons on either side across them, as you would rearrange any Dock icons; or choose **Move in Dock** from the right-click menu, which restarts the Dock once.
+- **The bar** sits on three blank spacer tiles at the right-hand end of the Dock, with the clock on a fourth, the checks bar on three more and Watchdog on an eighth. They follow the Dock as apps open and quit. To move them, drag the icons on either side across them, as you would rearrange any Dock icons; or choose **Move in Dock** from the right-click menu, which restarts the Dock once.
 - **The readout** rises from the bar when you click it:
   - **Memory Pressure**: percentage, level (Normal / Warning / Critical) and a 90-second graph
   - **Memory Used** out of installed memory, as one bar split into App Memory, Wired Memory, Compressed and Cached Files
@@ -32,7 +32,7 @@ Relay puts a Liquid Glass bar in your Dock that shows memory pressure as a numbe
 - **Live**: Relay reads the kernel every 0.5 s and updates immediately when the pressure level changes.
 - **Matches Activity Monitor**: the figures use the same formulas, checked against Activity Monitor on macOS 26.
 - **Six styles**, each drawn in code and chosen under **Style** in the readout. Relay is Liquid Glass. Three are scenes in which the last minute and a half is the landscape: Aurora (a curtain of light over a night sky), Tide (swells with foam on the crest) and Dusk (hills against the last of the light). Two are instruments drawn as objects: Panel Meter (a moving-coil meter with a needle over a printed card and an overload lamp) and Display (a liquid-crystal instrument with segment figures). Each changes colour at a warning and when pressure is critical.
-- **Right-click menu**: Show or Hide Details, Open Activity Monitor, Clock Face and Time Zone, Pull Request Checks, Open at Login, Remove from Dock, Quit.
+- **Right-click menu**: Show or Hide Details, Open Activity Monitor, Clock Face and Time Zone, Pull Request Checks, Watchdog, Arm Watchdog, Open at Login, Remove from Dock, Quit.
 
 ## The clock
 
@@ -70,6 +70,20 @@ Relay puts a Liquid Glass bar in your Dock that shows memory pressure as a numbe
 - **Choose what to watch**: under **Repos** in the panel, narrow the list to one owner and tick up to twelve repositories. Relay then shows every open pull request in those and nothing else. The menu beside the owner's picks one person to see only their pull requests. **Clear** goes back to your own and your recent repositories.
 - **Time taken** counts the time checks were waiting or running. If one job is run again hours later, the hours between are not counted.
 
+## Watchdog
+
+<img src="docs/screenshots/watchdog.png" alt="Watchdog's panel with its unlock combo, alarm sound and wait before arming, its Dock tile, and the red screen anyone who touches the Mac sees">
+
+For when you have to leave the Mac open. Arm Watchdog and walk away: from then on, any key, click, scroll or movement of the mouse or trackpad sets off a loud alarm and covers every screen, until your own key combination is typed.
+
+- **Click its tile** (the dog, at the end of Relay's slot) for the panel; **Arm Watchdog** there or in the right-click menu. The tile counts down while arming, turns green when armed and red when ringing.
+- **Unlock combo**: click **Record** and press the keys, which must include ⌃, ⌥ or ⌘. Watchdog cannot be armed until you have one, and there is no default. Typing it while armed turns Watchdog off without a sound; while ringing, it is the only thing that stops the alarm.
+- **Alarm**: Buzzer, Siren, Klaxon or Alarm Bell, made in code, or any sound file of your own. ▶ plays two seconds of it at your normal volume.
+- **Loud**: it plays through the Mac's built-in speakers whatever else is plugged in, at full volume and unmuted, and puts their volume back afterwards.
+- **Wait before arming**: 0, 5, 10 or 30 seconds to step away.
+- **Locked while armed**: every key, click and gesture is kept from the rest of the Mac, the volume keys included, and the Mac is kept from sleeping. Touching the modifier keys alone does not count, so the combo can always be typed.
+- **Limits**: it is a deterrent, not a lock. Holding the power button still turns the Mac off, and closing a laptop's lid still puts it to sleep. Watchdog will not arm while a password field has the keyboard, since macOS then hides keystrokes from every app and the combo could not be read.
+
 ## Widgets
 
 <img src="docs/screenshots/widgets.png" alt="The memory widget in its six styles and the checks widget in its ten, each a square covered edge to edge by its style">
@@ -82,19 +96,19 @@ Drag a widget to move it, and drag its right-hand edge to make it larger or smal
 
 Requires **macOS 26 (Tahoe)** or later. The app is a universal binary for Apple Silicon and Intel.
 
-1. Download **Relay-1.0.zip** from the [latest release](https://github.com/umarfarooque88/relay/releases/latest) and unzip it.
+1. Download **Relay-1.2.zip** from the [latest release](https://github.com/umarfarooque88/relay/releases/latest) and unzip it.
 2. Drag **Relay.app** into **Applications**.
 3. Open it. Relay isn't notarized yet, so macOS blocks the first launch. To allow it, go to **System Settings › Privacy & Security** and click **Open Anyway**, or run this in Terminal:
    ```sh
    xattr -dr com.apple.quarantine /Applications/Relay.app
    ```
 4. Relay then asks for two things:
-   - **Add to Dock**: adds seven blank spaces to the Dock (three for the memory bar, one for the clock, three for the checks) and restarts it once.
-   - **Accessibility access**: macOS only tells an app where Dock items are if the app has this permission. Turn on Relay under *Privacy & Security › Accessibility*.
+   - **Add to Dock**: adds eight blank spaces to the Dock (three for the memory bar, one for the clock, three for the checks, one for Watchdog) and restarts it once.
+   - **Accessibility access**: macOS only tells an app where Dock items are if the app has this permission. Watchdog also uses it to watch the keyboard and mouse while it is armed. Turn on Relay under *Privacy & Security › Accessibility*.
 
 If you decline either one, Relay waits in the corner of the screen, and both steps stay available in its right-click menu.
 
-**Updating from 1.0:** the slot made by 1.0 has three spaces. Relay offers to add the four for the clock and the checks the first time it opens; until then the bar runs as before, without them.
+**Updating:** the slot made by 1.0 has three spaces and the one made by 1.1 has seven. Relay offers to add what is missing (the clock, the checks and Watchdog) the first time it opens; until then the rest runs as before, without them.
 
 **Uninstall:** right-click the bar, choose **Remove from Dock and Quit…**, then delete Relay.app.
 
@@ -103,8 +117,8 @@ If you decline either one, Relay waits in the corner of the screen, and both ste
 You need macOS 26 and Xcode 26 (Swift 6.2).
 
 ```sh
-./build.sh          # builds build/Relay.app and build/Relay-1.0.zip
-swift test          # runs the MemoryKit, ClockKit and PRKit tests
+./build.sh          # builds build/Relay.app and build/Relay-1.2.zip
+swift test          # runs the MemoryKit, ClockKit, PRKit and WatchdogKit tests
 ```
 
 `build.sh` builds a universal release binary, has the app draw its own icon into an `.icns`, wraps it all in an app bundle and signs it. If your keychain has a certificate named **Relay Local Signing**, it is used, which keeps the Accessibility permission across rebuilds; otherwise the app is signed ad hoc.
@@ -125,6 +139,7 @@ The binary also accepts some command-line flags:
 | `--render-memory <png> [--light]` | Draws the memory bar in every style, at normal, warning and critical pressure |
 | `--render-checks <png> [--light]` | Draws the checks bar in every style and state, from sample pull requests |
 | `--render-checks-panel <png> [--styles] [--style <id>] [--light]` | Draws the checks panel, or its gallery of styles |
+| `--render-watchdog <png> [--light]` | Draws Watchdog's panel, tile and cover to an image, arming nothing |
 | `--demo-checks` | Runs Relay with sample pull requests in place of your own, to try the checks bar |
 | `--checks-status` | Prints your open pull requests and their checks, as the bar sees them |
 | `--fill-slot` | Adds the spaces a slot made by an earlier Relay is missing |
@@ -134,7 +149,7 @@ The binary also accepts some command-line flags:
 Pushing a version tag builds the app on a macOS runner and publishes a GitHub Release with the zip and freshly rendered screenshots:
 
 ```sh
-git tag v1.1 && git push origin v1.1
+git tag v1.2 && git push origin v1.2
 ```
 
 Update `CFBundleShortVersionString` in `build.sh` to match the tag.
