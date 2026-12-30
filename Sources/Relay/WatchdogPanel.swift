@@ -54,7 +54,7 @@ final class WatchdogPanelController: NSObject, NSWindowDelegate {
 }
 
 struct WatchdogPanelView: View {
-    static let size = NSSize(width: 380, height: 430)
+    static let size = NSSize(width: 380, height: 470)
 
     @Bindable var model: WatchdogModel
     var onArm: () -> Void = {}
@@ -99,6 +99,22 @@ struct WatchdogPanelView: View {
                 Text("\(Int((model.settings.volume * 100).rounded()))%").monospacedDigit()
                     .frame(width: 40, alignment: .trailing)
             }
+            row("Style") {
+                ForEach(WatchdogStyle.allCases) { style in
+                    let isChosen = model.settings.style == style.rawValue
+                    Button {
+                        model.settings.style = style.rawValue
+                    } label: {
+                        WatchdogFace(style: style, state: .armed).frame(width: 30, height: 30)
+                            .padding(2)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .strokeBorder(isChosen ? Color.accentColor : .clear, lineWidth: 2))
+                    }
+                    .buttonStyle(.plain).help(style.name).accessibilityLabel(style.name)
+                    .accessibilityAddTraits(isChosen ? .isSelected : [])
+                }
+            }
             row("Wait before arming") {
                 Picker("Wait before arming", selection: $model.settings.grace) {
                     ForEach([0, 5, 10, 30], id: \.self) { Text("\($0) s").tag($0) }
@@ -134,39 +150,16 @@ struct WatchdogPanelView: View {
     }
 }
 
-/// Watchdog's tile in the Dock: grey while off, a countdown while arming, green once armed
-/// and red while ringing.
+/// Watchdog's tile in the Dock, in the chosen style: off, counting down while arming, armed
+/// or ringing.
 struct WatchdogTile: View {
     let model: WatchdogModel
 
     var body: some View {
-        GeometryReader { geometry in
-            let side = min(geometry.size.width, geometry.size.height)
-            ZStack {
-                RoundedRectangle(cornerRadius: side * 0.225, style: .continuous)
-                    .fill(color.gradient)
-                if case .arming = model.state {
-                    Text("\(model.secondsLeft)")
-                        .font(.system(size: side * 0.5, weight: .bold, design: .rounded)).monospacedDigit()
-                } else {
-                    Image(systemName: "lock.shield.fill").font(.system(size: side * 0.56))
-                }
-            }
-            .foregroundStyle(.white)
-            .frame(width: geometry.size.width, height: geometry.size.height)
-        }
-        .accessibilityElement()
+        WatchdogFace(style: .named(model.settings.style), state: model.state, secondsLeft: model.secondsLeft)
+            .accessibilityElement()
         .accessibilityLabel("Watchdog")
         .accessibilityValue(accessibilityValue)
-    }
-
-    private var color: Color {
-        switch model.state {
-        case .off: Color(white: 0.45)
-        case .arming: .orange
-        case .armed: .green
-        case .ringing: .red
-        }
     }
 
     private var accessibilityValue: String {
@@ -189,10 +182,20 @@ enum WatchdogPreview {
         let model = WatchdogModel(defaults: nil)
         model.settings.combo = KeyCombo(keyCode: 2, modifiers: KeyCombo.control | KeyCombo.option | KeyCombo.command, display: "⌃⌥⌘D")
         model.settings.sound = .siren
+        let states: [WatchdogState] = [.off, .arming(until: .distantFuture), .armed, .ringing]
         let content = HStack(alignment: .bottom, spacing: 24) {
             WatchdogPanelView(model: model)
                 .background(Color(white: isLight ? 0.93 : 0.2), in: .rect(cornerRadius: 26))
-            WatchdogTile(model: model).frame(width: 52, height: 52)
+            Grid(horizontalSpacing: 10, verticalSpacing: 10) {
+                ForEach(WatchdogStyle.allCases) { style in
+                    GridRow {
+                        Text(style.name).font(.caption).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+                        ForEach(Array(states.enumerated()), id: \.offset) { _, state in
+                            WatchdogFace(style: style, state: state, secondsLeft: 4).frame(width: 52, height: 52)
+                        }
+                    }
+                }
+            }
             WatchdogCover().frame(width: 640, height: 400)
         }
         .padding(20)
