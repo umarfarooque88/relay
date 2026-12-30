@@ -82,6 +82,7 @@ For when you have to leave the Mac open. Arm Watchdog and walk away: from then o
 - **Alarm**: Buzzer, Siren, Klaxon or Alarm Bell, made in code, or any sound file of your own. ▶ plays two seconds of it at your normal volume.
 - **Loud**: it plays through the Mac's built-in speakers whatever else is plugged in, unmuted and at the **Alarm volume** you set in the panel (100% unless you choose less), and puts their volume back afterwards.
 - **Wait before arming**: 0, 5, 10 or 30 seconds to step away.
+- **Six styles** for the tile, chosen under **Style** in the panel: Relay (a coloured shield), Glass (the shield alone on the Dock's glass), Terminal, Lamp (a jewel lamp on a dark plate), Display (a liquid-crystal panel) and Grotesk (one bold word over a bar of colour). Each shows off, the countdown, armed and ringing.
 - **Locked while armed**: every key, click and gesture is kept from the rest of the Mac, the volume keys included, and the Mac is kept from sleeping. Touching the modifier keys alone does not count, so the combo can always be typed.
 - **Limits**: it is a deterrent, not a lock. Holding the power button still turns the Mac off, and closing a laptop's lid still puts it to sleep. Watchdog will not arm while a password field has the keyboard, since macOS then hides keystrokes from every app and the combo could not be read.
 
@@ -97,7 +98,7 @@ Drag a widget to move it, and drag its right-hand edge to make it larger or smal
 
 Requires **macOS 26 (Tahoe)** or later. The app is a universal binary for Apple Silicon and Intel.
 
-1. Download **Relay-1.3.zip** from the [latest release](https://github.com/umarfarooque88/relay/releases/latest) and unzip it.
+1. Download **Relay-1.3.1.zip** from the [latest release](https://github.com/umarfarooque88/relay/releases/latest) and unzip it.
 2. Drag **Relay.app** into **Applications**.
 3. Open it. Relay isn't notarized yet, so macOS blocks the first launch. To allow it, go to **System Settings › Privacy & Security** and click **Open Anyway**, or run this in Terminal:
    ```sh
@@ -118,7 +119,7 @@ If you decline either one, Relay waits in the corner of the screen, and both ste
 You need macOS 26 and Xcode 26 (Swift 6.2).
 
 ```sh
-./build.sh          # builds build/Relay.app and build/Relay-1.3.zip
+./build.sh          # builds build/Relay.app and build/Relay-1.3.1.zip
 swift test          # runs the MemoryKit, ClockKit, PRKit and WatchdogKit tests
 ```
 
@@ -147,13 +148,13 @@ The binary also accepts some command-line flags:
 
 ## Releasing
 
-Pushing a version tag builds the app on a macOS runner and publishes a GitHub Release with the zip and freshly rendered screenshots:
+Releases are built on this Mac, not on GitHub's runners (the Release workflow is disabled), so they are signed with the local certificate and keep the same signature from one release to the next. Update `CFBundleShortVersionString` in `build.sh`, then:
 
 ```sh
-git tag v1.3 && git push origin v1.3
+./build.sh
+git tag v1.3.1 && git push origin v1.3.1
+gh release create v1.3.1 build/Relay-1.3.1.zip --title "Relay v1.3.1" --notes-file .github/release-notes.md
 ```
-
-Update `CFBundleShortVersionString` in `build.sh` to match the tag.
 
 ## How it works
 

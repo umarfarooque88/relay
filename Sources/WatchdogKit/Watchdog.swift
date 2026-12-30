@@ -42,6 +42,8 @@ public struct WatchdogSettings: Codable, Equatable, Sendable {
     public var grace: Int = 5
     /// How loud the built-in speakers are set while the alarm rings, from 0.1 to 1.
     public var volume: Double = 1
+    /// How the tile in the Dock is drawn.
+    public var style: String = "relay"
 
     public init() {}
 
@@ -53,6 +55,7 @@ public struct WatchdogSettings: Codable, Equatable, Sendable {
         filePath = try values.decodeIfPresent(String.self, forKey: .filePath)
         grace = try values.decodeIfPresent(Int.self, forKey: .grace) ?? 5
         volume = min(max(try values.decodeIfPresent(Double.self, forKey: .volume) ?? 1, 0.1), 1)
+        style = try values.decodeIfPresent(String.self, forKey: .style) ?? "relay"
     }
 }
 

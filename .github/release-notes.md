@@ -1,3 +1,8 @@
+## New in 1.3.1
+
+- **Styles for Watchdog's tile**: Relay, Glass, Terminal, Lamp, Display and Grotesk, chosen under **Style** in Watchdog's panel. Each shows off, the countdown, armed and ringing.
+- Releases are now built and signed on the developer's Mac, so the Accessibility switch keeps working from this release to the next.
+
 ## New in 1.3
 
 - **CPU usage** in the Dock: a second bar beside the memory bar, with the percentage of all cores and a 90-second graph. Click it for the readout, now with CPU Usage under the memory figures: the level (Normal, Busy from 70%, Maxed Out from 90%), the User and System shares and the load average. If you are updating, Relay asks to add the three spaces it needs, which restarts the Dock once.
@@ -18,7 +23,7 @@
 
 ## Install
 
-1. Download **Relay-1.3.zip** below and double-click it to unzip.
+1. Download **Relay-1.3.1.zip** below and double-click it to unzip.
 2. Drag **Relay.app** into your **Applications** folder.
 3. Open it. macOS blocks the first launch because Relay isn't notarized:
    open **System Settings › Privacy & Security**, scroll down, and click **Open Anyway** next to Relay.

@@ -71,8 +71,10 @@ private let comboFlags = combo.modifiers | 0x100  // plus a device-dependent bit
     #expect(settings.sound == .siren)
     #expect(settings.grace == 10)
     #expect(settings.volume == 1)
+    #expect(settings.style == "relay")
     var changed = settings
     changed.volume = 0.4
+    changed.style = "lamp"
     let again = try JSONDecoder().decode(WatchdogSettings.self, from: JSONEncoder().encode(changed))
     #expect(again == changed)
 }
