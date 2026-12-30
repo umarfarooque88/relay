@@ -78,7 +78,7 @@ Relay puts a Liquid Glass bar in your Dock that shows memory pressure and CPU us
 For when you have to leave the Mac open. Arm Watchdog and walk away: from then on, any key, click, scroll or movement of the mouse or trackpad sets off a loud alarm and covers every screen, until your own key combination is typed.
 
 - **Click its tile** (the shield, at the end of Relay's slot) for the panel; **Arm Watchdog** there or in the right-click menu. The tile counts down while arming, turns green when armed and red when ringing.
-- **Unlock combo**: click **Record** and press the keys, which must include ⌃, ⌥ or ⌘. Watchdog cannot be armed until you have one, and there is no default. Typing it while armed turns Watchdog off without a sound; while ringing, it is the only thing that stops the alarm.
+- **Unlock combo**: click **Record** and press the keys, which must include ⌃, ⌥ or ⌘. Watchdog cannot be armed until you have one, and there is no default. Typing it while armed turns Watchdog off without a sound; while ringing, it is the only thing that stops the alarm. It only counts typed on its own: after any wrong key, let go of every key and type it again, so mashing the keyboard never stops the alarm.
 - **Alarm**: Buzzer, Siren, Klaxon or Alarm Bell, made in code, or any sound file of your own. ▶ plays two seconds of it at your normal volume.
 - **Loud**: it plays through the Mac's built-in speakers whatever else is plugged in, unmuted and at the **Alarm volume** you set in the panel (100% unless you choose less), and puts their volume back afterwards.
 - **Wait before arming**: 0, 5, 10 or 30 seconds to step away.
@@ -98,7 +98,7 @@ Drag a widget to move it, and drag its right-hand edge to make it larger or smal
 
 Requires **macOS 26 (Tahoe)** or later. The app is a universal binary for Apple Silicon and Intel.
 
-1. Download **Relay-1.3.1.zip** from the [latest release](https://github.com/umarfarooque88/relay/releases/latest) and unzip it.
+1. Download **Relay-1.3.2.zip** from the [latest release](https://github.com/umarfarooque88/relay/releases/latest) and unzip it.
 2. Drag **Relay.app** into **Applications**.
 3. Open it. Relay isn't notarized yet, so macOS blocks the first launch. To allow it, go to **System Settings › Privacy & Security** and click **Open Anyway**, or run this in Terminal:
    ```sh
@@ -119,7 +119,7 @@ If you decline either one, Relay waits in the corner of the screen, and both ste
 You need macOS 26 and Xcode 26 (Swift 6.2).
 
 ```sh
-./build.sh          # builds build/Relay.app and build/Relay-1.3.1.zip
+./build.sh          # builds build/Relay.app and build/Relay-1.3.2.zip
 swift test          # runs the MemoryKit, ClockKit, PRKit and WatchdogKit tests
 ```
 
@@ -152,8 +152,8 @@ Releases are built on this Mac, not on GitHub's runners (the Release workflow is
 
 ```sh
 ./build.sh
-git tag v1.3.1 && git push origin v1.3.1
-gh release create v1.3.1 build/Relay-1.3.1.zip --title "Relay v1.3.1" --notes-file .github/release-notes.md
+git tag v1.3.2 && git push origin v1.3.2
+gh release create v1.3.2 build/Relay-1.3.2.zip --title "Relay v1.3.2" --notes-file .github/release-notes.md
 ```
 
 ## How it works

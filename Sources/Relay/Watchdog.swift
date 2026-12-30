@@ -185,6 +185,10 @@ final class WatchdogModel {
         case .keyDown?:
             input = .keyDown(
                 code: UInt16(event.getIntegerValueField(.keyboardEventKeycode)), flags: UInt(event.flags.rawValue))
+        case .keyUp?:
+            input = .keyUp(code: UInt16(event.getIntegerValueField(.keyboardEventKeycode)))
+        case .flagsChanged?:
+            input = .modifiers(flags: UInt(event.flags.rawValue))
         case .mouseMoved?, .leftMouseDragged?, .rightMouseDragged?, .otherMouseDragged?:
             input = .move(
                 hypot(event.getDoubleValueField(.mouseEventDeltaX), event.getDoubleValueField(.mouseEventDeltaY)))

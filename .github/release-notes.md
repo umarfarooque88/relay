@@ -1,3 +1,7 @@
+## New in 1.3.2
+
+- **Watchdog's combo can no longer be hit by mashing the keyboard.** Pressing other keys together with the combo used to stop the alarm. Now any wrong key spoils the attempt until every key is let go, and only the combo typed on its own stops the alarm.
+
 ## New in 1.3.1
 
 - **Styles for Watchdog's tile**: Relay, Glass, Terminal, Lamp, Display and Grotesk, chosen under **Style** in Watchdog's panel. Each shows off, the countdown, armed and ringing.
@@ -23,7 +27,7 @@
 
 ## Install
 
-1. Download **Relay-1.3.1.zip** below and double-click it to unzip.
+1. Download **Relay-1.3.2.zip** below and double-click it to unzip.
 2. Drag **Relay.app** into your **Applications** folder.
 3. Open it. macOS blocks the first launch because Relay isn't notarized:
    open **System Settings › Privacy & Security**, scroll down, and click **Open Anyway** next to Relay.
