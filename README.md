@@ -5,7 +5,7 @@
 <h1 align="center">Relay</h1>
 
 <p align="center">
-  Live memory pressure, a world clock and your pull request checks, right inside the macOS Dock.<br>
+  Live memory pressure and CPU usage, a world clock and your pull request checks, right inside the macOS Dock.<br>
   <a href="https://github.com/umarfarooque88/relay/releases/latest"><b>Download Relay for macOS</b></a>
 </p>
 
@@ -13,7 +13,7 @@
 
 <img src="docs/screenshots/dock-light.png" alt="The Relay bar showing memory pressure at the right-hand end of a light macOS Dock, next to the Trash">
 
-Relay puts a Liquid Glass bar in your Dock that shows memory pressure as a number and a running graph, and a clock beside it that can be set to any city and wear any of sixteen faces. Click the bar to open the full readout above it, with the same breakdown as Activity Monitor's memory footer; click the clock to choose its face and time zone. A second bar follows the checks running on your GitHub pull requests: how many are done, and how long they have taken. Relay has no window and no Dock icon of its own; the two bars and the clock are all there is.
+Relay puts a Liquid Glass bar in your Dock that shows memory pressure and CPU usage, each as a number and a running graph, and a clock beside it that can be set to any city and wear any of sixteen faces. Click the bar to open the full readout above it, with the same breakdown as Activity Monitor's memory footer; click the clock to choose its face and time zone. A second bar follows the checks running on your GitHub pull requests: how many are done, and how long they have taken. Relay has no window and no Dock icon of its own; the two bars and the clock are all there is.
 
 ## The memory dock
 
@@ -28,6 +28,7 @@ Relay puts a Liquid Glass bar in your Dock that shows memory pressure as a numbe
 - **The readout** rises from the bar when you click it:
   - **Memory Pressure**: percentage, level (Normal / Warning / Critical) and a 90-second graph
   - **Memory Used** out of installed memory, as one bar split into App Memory, Wired Memory, Compressed and Cached Files
+  - **CPU Usage**: percentage of all cores, level (Normal / Busy from 70% / Maxed Out from 90%), a 90-second graph, the User and System shares, and the load average
   - **Swap Used**
 - **Live**: Relay reads the kernel every 0.5 s and updates immediately when the pressure level changes.
 - **Matches Activity Monitor**: the figures use the same formulas, checked against Activity Monitor on macOS 26.
@@ -96,19 +97,19 @@ Drag a widget to move it, and drag its right-hand edge to make it larger or smal
 
 Requires **macOS 26 (Tahoe)** or later. The app is a universal binary for Apple Silicon and Intel.
 
-1. Download **Relay-1.2.1.zip** from the [latest release](https://github.com/umarfarooque88/relay/releases/latest) and unzip it.
+1. Download **Relay-1.3.zip** from the [latest release](https://github.com/umarfarooque88/relay/releases/latest) and unzip it.
 2. Drag **Relay.app** into **Applications**.
 3. Open it. Relay isn't notarized yet, so macOS blocks the first launch. To allow it, go to **System Settings › Privacy & Security** and click **Open Anyway**, or run this in Terminal:
    ```sh
    xattr -dr com.apple.quarantine /Applications/Relay.app
    ```
 4. Relay then asks for two things:
-   - **Add to Dock**: adds eight blank spaces to the Dock (three for the memory bar, one for the clock, three for the checks, one for Watchdog) and restarts it once.
+   - **Add to Dock**: adds eleven blank spaces to the Dock (three for memory, three for the CPU, one for the clock, three for the checks, one for Watchdog) and restarts it once.
    - **Accessibility access**: macOS only tells an app where Dock items are if the app has this permission. Watchdog also uses it to watch the keyboard and mouse while it is armed. Turn on Relay under *Privacy & Security › Accessibility*.
 
 If you decline either one, Relay waits in the corner of the screen, and both steps stay available in its right-click menu.
 
-**Updating:** the slot made by 1.0 has three spaces and the one made by 1.1 has seven. Relay offers to add what is missing (the clock, the checks and Watchdog) the first time it opens; until then the rest runs as before, without them.
+**Updating:** the slot made by 1.0 has three spaces, 1.1's has seven and 1.2's eight. Relay offers to add what is missing (the CPU bar, the clock, the checks and Watchdog) the first time it opens; until then the rest runs as before, without them.
 
 **Uninstall:** right-click the bar, choose **Remove from Dock and Quit…**, then delete Relay.app.
 
@@ -117,7 +118,7 @@ If you decline either one, Relay waits in the corner of the screen, and both ste
 You need macOS 26 and Xcode 26 (Swift 6.2).
 
 ```sh
-./build.sh          # builds build/Relay.app and build/Relay-1.2.1.zip
+./build.sh          # builds build/Relay.app and build/Relay-1.3.zip
 swift test          # runs the MemoryKit, ClockKit, PRKit and WatchdogKit tests
 ```
 
@@ -149,7 +150,7 @@ The binary also accepts some command-line flags:
 Pushing a version tag builds the app on a macOS runner and publishes a GitHub Release with the zip and freshly rendered screenshots:
 
 ```sh
-git tag v1.2.1 && git push origin v1.2.1
+git tag v1.3 && git push origin v1.3
 ```
 
 Update `CFBundleShortVersionString` in `build.sh` to match the tag.
@@ -158,7 +159,7 @@ Update `CFBundleShortVersionString` in `build.sh` to match the tag.
 
 | Path | Role |
 | --- | --- |
-| `Sources/MemoryKit` | Reads memory statistics from the kernel (`host_statistics64`, `sysctl`) and turns them into Activity Monitor's figures. Has no UI, so it can be tested on its own. |
+| `Sources/MemoryKit` | Reads memory and processor statistics from the kernel (`host_statistics64`, `host_statistics`, `sysctl`) and turns them into Activity Monitor's figures. Has no UI, so it can be tested on its own. |
 | `Sources/ClockKit` | The clock without its looks: the time in a zone, the catalog of places and its search, the saved settings. Has no UI either. |
 | `Sources/PRKit` | Pull requests and their checks without their looks: reading GitHub's answer, progress, the time taken, which one matters most. Has no UI either. |
 | `Sources/Relay/BarOverlay.swift` | The memory bar, the clock tile and the checks bar: a borderless panel one level above the Dock, laid over the spacer slot |

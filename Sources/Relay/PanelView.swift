@@ -12,8 +12,8 @@ struct LivePanelView: View {
 
     var body: some View {
         PanelView(
-            snapshot: model.snapshot, history: model.history, onOpen: onOpen, styleID: $model.styleID,
-            showsStyles: $showsStyles
+            snapshot: model.snapshot, history: model.history, cpu: model.cpu, cpuHistory: model.cpuHistory,
+            onOpen: onOpen, styleID: $model.styleID, showsStyles: $showsStyles
         )
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }
@@ -24,10 +24,12 @@ struct LivePanelView: View {
 
 /// The full readout that opens above the Dock bar. Everything Activity Monitor's memory
 /// footer shows, arranged by what matters most: the pressure reading and its history first,
-/// then how much memory is in use and what it is made of, then swap.
+/// then how much memory is in use and what it is made of, then swap, then the processor.
 struct PanelView: View {
     let snapshot: MemorySnapshot?
     let history: PressureHistory
+    var cpu: CPUSnapshot?
+    var cpuHistory = PressureHistory(capacity: 2)
     /// Opens Activity Monitor; the button is drawn but does nothing in a picture.
     var onOpen: () -> Void = {}
     /// The style the bar in the Dock wears; nil in a picture, which offers no choice of one.
@@ -49,6 +51,8 @@ struct PanelView: View {
                     usage
                     Hairline()
                     row(label: "Swap Used", bytes: snapshot?.swapUsed)
+                    Hairline()
+                    processor
                 }
                 .padding(.top, 18)
                 .padding(.bottom, 14)
@@ -87,7 +91,7 @@ struct PanelView: View {
                         styleID.wrappedValue = style.id
                     } label: {
                         VStack(alignment: .leading, spacing: 5) {
-                            MemoryBarPreview(style: style, snapshot: snapshot, history: history)
+                            MemoryBarPreview(style: style, reading: .memory(snapshot, history))
                                 .aspectRatio(176.0 / 48, contentMode: .fit)
                                 // The clear styles need something to be clear over.
                                 .background(.primary.opacity(style.isClear ? 0.07 : 0), in: .rect(cornerRadius: 10))
@@ -118,14 +122,43 @@ struct PanelView: View {
     // MARK: Pressure
 
     private var pressure: some View {
+        reading(
+            "Memory Pressure", value: snapshot?.pressure, level: snapshot?.level, levelName: snapshot?.level.name,
+            history: history)
+    }
+
+    // MARK: Processor
+
+    private var processor: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            reading(
+                "CPU Usage", value: cpu?.usage, level: cpu?.level, levelName: cpu?.levelName, history: cpuHistory)
+            VStack(spacing: 7) {
+                HStack(spacing: 14) {
+                    row(label: "User", value: Self.percent(cpu?.user))
+                    row(label: "System", value: Self.percent(cpu?.system))
+                }
+                row(label: "Load, Last Minute", value: cpu.map { String(format: "%.1f on %d cores", $0.load, $0.cores) })
+            }
+        }
+    }
+
+    private static func percent(_ share: Double?) -> String? {
+        share.map { String(format: "%.1f%%", $0 * 100) }
+    }
+
+    /// A headline percentage with its state and its recent history.
+    private func reading(
+        _ title: String, value: Double?, level: PressureLevel?, levelName: String?, history: PressureHistory
+    ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
-                Caption("Memory Pressure")
+                Caption(title)
                 Spacer()
-                if let level = snapshot?.level {
+                if let level, let levelName {
                     HStack(spacing: 5) {
                         Circle().fill(level.color).frame(width: 7, height: 7)
-                        Text(level.name)
+                        Text(levelName)
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(.secondary)
                     }
@@ -135,7 +168,7 @@ struct PanelView: View {
 
             HStack(alignment: .bottom, spacing: 14) {
                 Figure(
-                    value: snapshot.map { "\(Int(($0.pressure * 100).rounded()))" } ?? "–",
+                    value: value.map { "\(Int(($0 * 100).rounded()))" } ?? "–",
                     unit: "%", size: 34)
                     .fixedSize()
                 SparklineView(history: history)
@@ -201,11 +234,15 @@ struct PanelView: View {
     }
 
     private func row(label: String, bytes: UInt64?) -> some View {
+        row(label: label, value: bytes.map(MemoryFormat.string))
+    }
+
+    private func row(label: String, value: String?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(label)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 6)
-            Text(bytes.map(MemoryFormat.string) ?? "–")
+            Text(value ?? "–")
                 .monospacedDigit()
                 .foregroundStyle(.primary)
         }
@@ -278,8 +315,7 @@ private struct Hairline: View {
 /// The Dock's own memory bar view, so a preview cannot differ from the real thing.
 private struct MemoryBarPreview: NSViewRepresentable {
     let style: MemoryStyle
-    let snapshot: MemorySnapshot?
-    let history: PressureHistory
+    let reading: BarReading
     /// On a widget the bar heads a square, and its style covers the whole of it.
     var isWidget = false
 
@@ -292,8 +328,7 @@ private struct MemoryBarPreview: NSViewRepresentable {
     func updateNSView(_ view: BarContentView, context: Context) {
         view.isWidget = isWidget
         view.style = style
-        view.snapshot = snapshot
-        view.history = history
+        view.reading = reading
         view.needsDisplay = true
     }
 }
@@ -330,7 +365,7 @@ struct MemoryWidgetView: View {
         // The style chosen for the Dock covers the whole widget: its bar across the top, and
         // its ground on down beneath, with the rest written on that ground.
         ZStack {
-            MemoryBarPreview(style: style, snapshot: snapshot, history: model.history, isWidget: true)
+            MemoryBarPreview(style: style, reading: .memory(snapshot, model.history), isWidget: true)
             WidgetSquare {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
@@ -379,6 +414,76 @@ struct MemoryWidgetView: View {
     }
 
     @Environment(\.colorScheme) private var colorScheme
+}
+
+/// The processor bar as a widget, the twin of the memory one: the bar in its style, and
+/// beneath it how the time is being spent and how much work is waiting.
+struct CPUWidgetView: View {
+    let model: MemoryModel
+    /// A style to wear in place of the one chosen for the Dock; for pictures.
+    var wearing: MemoryStyle?
+    private var style: MemoryStyle { wearing ?? model.style }
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let cpu = model.cpu
+        let user = cpu?.user ?? 0
+        let system = cpu?.system ?? 0
+        // The bar takes whole numbers: hundredths of a percent.
+        let parts = [
+            Part(label: "User", bytes: UInt64(user * 10_000), color: .blue),
+            Part(label: "System", bytes: UInt64(system * 10_000), color: .orange),
+        ]
+        func percent(_ share: Double) -> String { cpu == nil ? "–" : String(format: "%.1f%%", share * 100) }
+        return ZStack {
+            MemoryBarPreview(style: style, reading: .cpu(cpu, model.cpuHistory), isWidget: true)
+            WidgetSquare {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text(cpu.map { String(format: "%.1f", $0.load) } ?? "–")
+                            .font(.system(size: 15, weight: .semibold, design: .rounded)).monospacedDigit()
+                        Text("load").font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundStyle(.secondary)
+                        Spacer(minLength: 4)
+                        Text(cpu.map { "on \($0.cores) cores" } ?? "")
+                            .font(.system(size: 10.5)).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    CapacityBar(parts: parts, total: 10_000)
+                        .frame(height: 6)
+                        .padding(.top, 5)
+                    VStack(spacing: 3.5) {
+                        ForEach(Array(zip(parts, [user, system])), id: \.0.label) { part, share in
+                            HStack(spacing: 5) {
+                                Circle().fill(part.color).frame(width: 5.5, height: 5.5)
+                                Text(part.label).foregroundStyle(.secondary)
+                                Spacer(minLength: 4)
+                                Text(percent(share)).monospacedDigit()
+                            }
+                        }
+                        HStack(spacing: 5) {
+                            Circle().strokeBorder(.tertiary, lineWidth: 1).frame(width: 5.5, height: 5.5)
+                            Text("Idle").foregroundStyle(.secondary)
+                            Spacer(minLength: 4)
+                            Text(percent(max(0, 1 - user - system))).monospacedDigit()
+                        }
+                        HStack(spacing: 5) {
+                            Circle().fill((cpu?.level ?? .normal).color).frame(width: 5.5, height: 5.5)
+                            Text("State").foregroundStyle(.secondary)
+                            Spacer(minLength: 4)
+                            Text(cpu?.levelName ?? "–")
+                        }
+                    }
+                    .font(.system(size: 10))
+                    .padding(.top, 7)
+                }
+                .padding(.horizontal, 14)
+                .padding(.bottom, 13)
+                .padding(.top, WidgetSquare<EmptyView>.side * (WidgetBar.aspect + WidgetBar.drop) + 7)
+                .frame(maxHeight: .infinity, alignment: .top)
+            }
+            .environment(\.colorScheme, style.groundIsDark.map { $0 ? .dark : .light } ?? colorScheme)
+        }
+        .accessibilityElement(children: .combine)
+    }
 }
 
 /// Physical memory as one bar, divided by what it holds; the unfilled remainder is free.

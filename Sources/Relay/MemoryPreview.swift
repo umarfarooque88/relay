@@ -2,7 +2,7 @@ import AppKit
 import MemoryKit
 
 /// Renders the memory bar in every style to one image (`Relay --render-memory <png>`):
-/// a column each for normal pressure, a warning and critical, over an invented history.
+/// a pair of columns, memory and processor, for each of the three levels, over invented histories.
 /// `--light` shows them in light appearance.
 @MainActor
 enum MemorySheet {
@@ -12,9 +12,9 @@ enum MemorySheet {
         let cases: [(PressureLevel, Double, Double)] = [(.normal, 0.22, 0.4), (.warning, 0.5, 0.72), (.critical, 0.78, 0.96)]
         let bar = NSSize(width: 176, height: 48)
         let gap: CGFloat = 16
-        let scale: CGFloat = 3
+        let scale: CGFloat = 2
         let canvas = NSSize(
-            width: CGFloat(cases.count) * (bar.width + gap) + gap,
+            width: CGFloat(2 * cases.count) * (bar.width + gap) + gap,
             height: CGFloat(MemoryStyles.all.count) * (bar.height + gap) + gap)
         guard
             let bitmap = NSBitmapImageRep(
@@ -38,23 +38,32 @@ enum MemorySheet {
                     let wave = 0.5 + 0.3 * sin(t / 19) + 0.14 * sin(t / 5.1) + 0.06 * sin(t / 1.7)
                     history.append(.init(value: low + (high - low) * wave, level: level))
                 }
+                var cpuHistory = PressureHistory(capacity: MemoryModel.historyLength)
+                var cpu = CPUSnapshot(user: 0, system: 0, load: 4, cores: 10)
+                for index in 0..<MemoryModel.historyLength {
+                    let t = Double(index)
+                    // The last ends flat out, where the figure is widest.
+                    let use = [0.34, 0.76, 0.97][column] + 0.1 * sin(t / 9) + 0.05 * sin(t / 2.7)
+                    cpu.user = column == 2 && index > 165 ? 1 : min(max(use, 0), 1)
+                    cpuHistory.append(.init(value: cpu.usage, level: cpu.level))
+                }
                 var snapshot = reading
                 snapshot.pressure = history.points.last?.value ?? low
                 snapshot.level = level
-                for (row, style) in MemoryStyles.all.enumerated() {
+                let pair = [BarReading.memory(snapshot, history), .cpu(cpu, cpuHistory)]
+                for (row, style) in MemoryStyles.all.enumerated() { for (side, reading) in pair.enumerated() {
                     let view = BarContentView(frame: NSRect(origin: .zero, size: bar))
                     view.appearance = appearance
                     view.isOnDock = true
                     view.style = style
-                    view.snapshot = snapshot
-                    view.history = history
+                    view.reading = reading
                     context.cgContext.saveGState()
                     context.cgContext.translateBy(
-                        x: gap + CGFloat(column) * (bar.width + gap),
+                        x: gap + CGFloat(2 * column + side) * (bar.width + gap),
                         y: canvas.height - CGFloat(row + 1) * (bar.height + gap))
                     view.draw(view.bounds)
                     context.cgContext.restoreGState()
-                }
+                } }
             }
         }
         NSGraphicsContext.restoreGraphicsState()

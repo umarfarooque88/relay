@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let bar = BarOverlayController(model: model, clock: clock, checks: checks, watchdog: watchdog)
         bar.onClick = { [weak self] in self?.toggleDetails() }
+        bar.onCPUClick = { [weak self] in self?.showDetails(above: self?.bar?.cpuFrame) }
         bar.onClockClick = { [weak self] in self?.toggleClockSettings() }
         bar.onChecksClick = { [weak self] in self?.toggleChecks() }
         bar.onWatchdogClick = { [weak self] in self?.toggleWatchdog() }
@@ -80,10 +81,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // The panels open over the same stretch of screen, so only one is open at a time.
 
     @objc private func toggleDetails() {
+        showDetails(above: bar?.barFrame)
+    }
+
+    /// The readout covers memory and the processor both, and opens over whichever was clicked.
+    private func showDetails(above frame: NSRect?) {
         clockPanel?.hide()
         checksPanel?.hide()
         watchdogPanel?.hide()
-        detailPanel?.toggle(above: bar?.barFrame)
+        detailPanel?.toggle(above: frame)
     }
 
     @objc private func toggleClockSettings() {
@@ -262,7 +268,7 @@ enum WidgetCommand {
     static let name = Notification.Name("local.relay.toggle-widget")
 }
 
-// `--toggle-widget bar|clock|checks` does what a double-click on that piece does, in the
+// `--toggle-widget bar|cpu|clock|checks` does what a double-click on that piece does, in the
 // Relay that is running: out of the Dock as a widget, or back into it.
 if let flag = arguments.firstIndex(of: "--toggle-widget"), arguments.indices.contains(flag + 1) {
     DistributedNotificationCenter.default().postNotificationName(

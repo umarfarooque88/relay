@@ -97,6 +97,17 @@ enum Sparkline {
     }
 }
 
+extension CPUSnapshot {
+    /// A busy processor is doing its job, so its states are worded more mildly than memory's.
+    var levelName: String {
+        switch level {
+        case .normal: "Normal"
+        case .warning: "Busy"
+        case .critical: "Maxed Out"
+        }
+    }
+}
+
 /// The sparkline as a SwiftUI view, for the readout.
 struct SparklineView: View {
     let history: PressureHistory

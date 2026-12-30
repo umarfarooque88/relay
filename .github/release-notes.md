@@ -1,3 +1,7 @@
+## New in 1.3
+
+- **CPU usage** in the Dock: a second bar beside the memory bar, with the percentage of all cores and a 90-second graph. Click it for the readout, now with CPU Usage under the memory figures: the level (Normal, Busy from 70%, Maxed Out from 90%), the User and System shares and the load average. If you are updating, Relay asks to add the three spaces it needs, which restarts the Dock once.
+
 ## New in 1.2.1
 
 - **Relay finds its place in the Dock after an update.** macOS ties the Accessibility switch to the version it was turned on for, so after an update it still looked on but did nothing, and Relay waited beside the Dock. Relay now clears that dead switch when it opens: turn Relay on once in *Privacy & Security › Accessibility* and it moves into the Dock.
@@ -14,16 +18,16 @@
 
 ## Install
 
-1. Download **Relay-1.2.1.zip** below and double-click it to unzip.
+1. Download **Relay-1.3.zip** below and double-click it to unzip.
 2. Drag **Relay.app** into your **Applications** folder.
 3. Open it. macOS blocks the first launch because Relay isn't notarized:
    open **System Settings › Privacy & Security**, scroll down, and click **Open Anyway** next to Relay.
    (Or in Terminal: `xattr -dr com.apple.quarantine /Applications/Relay.app`)
 4. Relay asks two things:
-   - **Add to Dock**: adds eight blank spaces at the right end of the Dock (three for the memory bar, one for the clock, three for the pull request checks, one for Watchdog) and restarts it once. If you are updating, it asks to add just the ones that are new.
+   - **Add to Dock**: adds eleven blank spaces at the right end of the Dock (three for the memory bar, three for the CPU bar, one for the clock, three for the pull request checks, one for Watchdog) and restarts it once. If you are updating, it asks to add just the ones that are new.
    - **Accessibility access**: turn Relay on under *Privacy & Security › Accessibility*, so it can find those spaces and so Watchdog can watch the keyboard and mouse while it is armed.
 
-Click the memory bar for the full readout, the clock to choose its face and time zone, the checks bar for every check on your pull request, and the shield for Watchdog; right-click any of them for the menu.
+Click the memory or CPU bar for the full readout, the clock to choose its face and time zone, the checks bar for every check on your pull request, and the shield for Watchdog; right-click any of them for the menu.
 
 The checks bar reads your pull requests through the [GitHub CLI](https://cli.github.com). Install it and run `gh auth login` once; until then the bar says what it is waiting for.
 
