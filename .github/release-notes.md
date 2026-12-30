@@ -2,6 +2,7 @@
 
 - **Relay finds its place in the Dock after an update.** macOS ties the Accessibility switch to the version it was turned on for, so after an update it still looked on but did nothing, and Relay waited beside the Dock. Relay now clears that dead switch when it opens: turn Relay on once in *Privacy & Security › Accessibility* and it moves into the Dock.
 - **Quitting no longer restarts the Dock.** Remove from Dock and Quit now offers **Just Quit**, which keeps Relay's spaces, so nothing restarts now or when you open it again.
+- **Alarm volume** in Watchdog's panel: choose how loud the alarm rings, from 10% to 100%. It still rings even when the Mac is muted.
 - Watchdog's tile is a shield.
 
 ## New in 1.2

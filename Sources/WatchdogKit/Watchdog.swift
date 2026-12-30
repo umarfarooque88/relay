@@ -40,8 +40,20 @@ public struct WatchdogSettings: Codable, Equatable, Sendable {
     public var filePath: String?
     /// Seconds between arming and watching, to step away from the Mac.
     public var grace: Int = 5
+    /// How loud the built-in speakers are set while the alarm rings, from 0.1 to 1.
+    public var volume: Double = 1
 
     public init() {}
+
+    // Settings saved by an earlier Relay lack the newer keys; they keep their defaults.
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        combo = try values.decodeIfPresent(KeyCombo.self, forKey: .combo)
+        sound = try values.decodeIfPresent(Sound.self, forKey: .sound) ?? .buzzer
+        filePath = try values.decodeIfPresent(String.self, forKey: .filePath)
+        grace = try values.decodeIfPresent(Int.self, forKey: .grace) ?? 5
+        volume = min(max(try values.decodeIfPresent(Double.self, forKey: .volume) ?? 1, 0.1), 1)
+    }
 }
 
 public enum WatchdogState: Equatable, Sendable {

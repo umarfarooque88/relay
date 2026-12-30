@@ -54,7 +54,7 @@ final class WatchdogPanelController: NSObject, NSWindowDelegate {
 }
 
 struct WatchdogPanelView: View {
-    static let size = NSSize(width: 380, height: 390)
+    static let size = NSSize(width: 380, height: 430)
 
     @Bindable var model: WatchdogModel
     var onArm: () -> Void = {}
@@ -93,6 +93,12 @@ struct WatchdogPanelView: View {
                     Button("Choose…") { model.chooseFile() }
                 }
             }
+            row("Alarm volume") {
+                Image(systemName: "speaker.fill").foregroundStyle(.secondary)
+                Slider(value: $model.settings.volume, in: 0.1...1).frame(width: 150)
+                Text("\(Int((model.settings.volume * 100).rounded()))%").monospacedDigit()
+                    .frame(width: 40, alignment: .trailing)
+            }
             row("Wait before arming") {
                 Picker("Wait before arming", selection: $model.settings.grace) {
                     ForEach([0, 5, 10, 30], id: \.self) { Text("\($0) s").tag($0) }
@@ -109,7 +115,7 @@ struct WatchdogPanelView: View {
             }
             .buttonStyle(.borderedProminent).controlSize(.extraLarge)
             .disabled(model.settings.combo == nil)
-            Text("Watchdog plays through the built-in speakers at full volume. Holding the power button still turns the Mac off.")
+            Text("Watchdog plays through the built-in speakers at this volume, even when the Mac is muted. Holding the power button still turns the Mac off.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(20)

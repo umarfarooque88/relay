@@ -64,6 +64,19 @@ private let comboFlags = combo.modifiers | 0x100  // plus a device-dependent bit
     do { let held = dog.handle(.press, combo: combo, now: start); #expect(held == false) }
 }
 
+@Test func settingsSavedBeforeTheVolumeKeepTheirComboAndRingAtFullVolume() throws {
+    let old = #"{"combo":{"keyCode":2,"modifiers":1835008,"display":"⌃⌥⌘D"},"sound":"siren","grace":10}"#
+    let settings = try JSONDecoder().decode(WatchdogSettings.self, from: Data(old.utf8))
+    #expect(settings.combo == combo)
+    #expect(settings.sound == .siren)
+    #expect(settings.grace == 10)
+    #expect(settings.volume == 1)
+    var changed = settings
+    changed.volume = 0.4
+    let again = try JSONDecoder().decode(WatchdogSettings.self, from: JSONEncoder().encode(changed))
+    #expect(again == changed)
+}
+
 @Test func aComboNeedsAModifierOtherThanShift() {
     #expect(KeyCombo(keyCode: 2, modifiers: KeyCombo.shift, display: "⇧D").isUsable == false)
     #expect(combo.isUsable)
