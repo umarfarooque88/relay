@@ -150,7 +150,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func removeFromDock() {
-        guard Setup.confirmRemoval() else { return }
+        switch Setup.confirmRemoval() {
+        case .cancel: return
+        case .quit: return NSApp.terminate(nil)
+        case .remove: break
+        }
         LoginItem.set(false)
         DockSlot.remove()
         NSApp.terminate(nil)

@@ -1,13 +1,19 @@
+## New in 1.2.1
+
+- **Relay finds its place in the Dock after an update.** macOS ties the Accessibility switch to the version it was turned on for, so after an update it still looked on but did nothing, and Relay waited beside the Dock. Relay now clears that dead switch when it opens: turn Relay on once in *Privacy & Security › Accessibility* and it moves into the Dock.
+- **Quitting no longer restarts the Dock.** Remove from Dock and Quit now offers **Just Quit**, which keeps Relay's spaces, so nothing restarts now or when you open it again.
+- Watchdog's tile is a shield.
+
 ## New in 1.2
 
-- **Watchdog**, for when you have to leave the Mac open. Click the dog at the end of Relay's slot, record your own unlock combo and arm it. From then on, any key, click, scroll or movement of the mouse or trackpad sets off a loud alarm on the built-in speakers, at full volume even when muted, and covers every screen until your combo is typed.
+- **Watchdog**, for when you have to leave the Mac open. Click the shield at the end of Relay's slot, record your own unlock combo and arm it. From then on, any key, click, scroll or movement of the mouse or trackpad sets off a loud alarm on the built-in speakers, at full volume even when muted, and covers every screen until your combo is typed.
   - Alarm sounds: Buzzer, Siren, Klaxon, Alarm Bell, or a sound file of your own.
   - A wait of 0, 5, 10 or 30 seconds before it arms, so you can step away.
   - It is a deterrent, not a lock: holding the power button still turns the Mac off.
 
 ## Install
 
-1. Download **Relay-1.2.zip** below and double-click it to unzip.
+1. Download **Relay-1.2.1.zip** below and double-click it to unzip.
 2. Drag **Relay.app** into your **Applications** folder.
 3. Open it. macOS blocks the first launch because Relay isn't notarized:
    open **System Settings › Privacy & Security**, scroll down, and click **Open Anyway** next to Relay.
@@ -16,7 +22,7 @@
    - **Add to Dock**: adds eight blank spaces at the right end of the Dock (three for the memory bar, one for the clock, three for the pull request checks, one for Watchdog) and restarts it once. If you are updating, it asks to add just the ones that are new.
    - **Accessibility access**: turn Relay on under *Privacy & Security › Accessibility*, so it can find those spaces and so Watchdog can watch the keyboard and mouse while it is armed.
 
-Click the memory bar for the full readout, the clock to choose its face and time zone, the checks bar for every check on your pull request, and the dog for Watchdog; right-click any of them for the menu.
+Click the memory bar for the full readout, the clock to choose its face and time zone, the checks bar for every check on your pull request, and the shield for Watchdog; right-click any of them for the menu.
 
 The checks bar reads your pull requests through the [GitHub CLI](https://cli.github.com). Install it and run `gh auth login` once; until then the bar says what it is waiting for.
 

@@ -102,7 +102,7 @@ enum DockSlot {
         run("/usr/bin/killall", ["Dock"])
     }
 
-    private static func run(_ tool: String, _ arguments: [String]) {
+    static func run(_ tool: String, _ arguments: [String]) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: tool)
         process.arguments = arguments
@@ -128,6 +128,15 @@ final class DockLocator {
     private var lastSearch = Date.distantPast
 
     static var isTrusted: Bool { AXIsProcessTrusted() }
+
+    /// macOS ties an Accessibility switch to the exact build it was turned on for. After an
+    /// update the switch still shows as on in System Settings, but no longer counts, and
+    /// turning it on again does nothing because it already looks on. Clearing Relay's
+    /// entry swaps that dead switch for a fresh one, off, that counts once turned on.
+    static func forgetStaleTrust() {
+        guard !isTrusted, let id = Bundle.main.bundleIdentifier else { return }
+        DockSlot.run("/usr/bin/tccutil", ["reset", "Accessibility", id])
+    }
 
     /// Shows the system prompt that sends the user to the Accessibility settings.
     static func requestTrust() {
